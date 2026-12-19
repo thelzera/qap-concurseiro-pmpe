@@ -3108,15 +3108,24 @@ function formatarAlternativa(alt) {
       if (!apiKey) return null;
       const preferredModel = (root.aiConfig && root.aiConfig.model) ? root.aiConfig.model : "gemini-2.5-flash";
       const candidateModels = [...new Set([preferredModel, "gemini-2.5-flash", "gemini-flash-latest", "gemini-2.0-flash"])];
-      const res = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: promptText }] }],
-          generationConfig: { responseMimeType: "application/json" }
-        })
-      });
-      if (!res.ok) throw new Error(`Gemini API HTTP ${res.status}`);
+      let res = null;
+      for (const mName of candidateModels) {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(mName)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+        res = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: promptText }] }],
+            generationConfig: { responseMimeType: "application/json" }
+          })
+        });
+        if (res.ok) {
+          if (root.aiConfig) root.aiConfig.model = mName;
+          break;
+        }
+        if (res.status !== 404) break;
+      }
+      if (!res || !res.ok) throw new Error(`Gemini API HTTP ${res ? res.status : 0}`);
       const data = await res.json();
       const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
       if (!text) return null;
@@ -8565,8 +8574,8 @@ function renderFirstLoginGateView(ws, displayName) {
       if (!apiKey) {
         throw new Error("Chave da API Gemini não configurada. Peça ao Mestre/Admin para configurar em Painel Mestre → Motor IA (Gemini API).");
       }
-      const model = (root.aiConfig && root.aiConfig.model) ? root.aiConfig.model : "gemini-2.5-flash";
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const preferredModel = (root.aiConfig && root.aiConfig.model) ? root.aiConfig.model : "gemini-2.5-flash";
+      const candidateModels = [...new Set([preferredModel, "gemini-2.5-flash", "gemini-flash-latest", "gemini-2.0-flash"])];
 
       const promptInstrucoes = `Você é um corretor oficial especialista na banca Instituto AOCP para o concurso de Soldado da Polícia Militar de Pernambuco (PMPE).
 Regras oficiais da prova discursiva PMPE / Instituto AOCP:
