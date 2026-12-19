@@ -5130,6 +5130,14 @@ Retorne APENAS um JSON válido no formato:
         mensagensSuporte: mergeByIdArrays(localData.mensagensSuporte, remotePayload.mensagensSuporte, remoteNewer),
         comentariosQuestoes: { ...(localData.comentariosQuestoes || {}), ...(remotePayload.comentariosQuestoes || {}) },
         comentariosSimulados: { ...(localData.comentariosSimulados || {}), ...(remotePayload.comentariosSimulados || {}) },
+        aiConfig: (() => {
+          const loc = localData.aiConfig || {};
+          const rem = remotePayload.aiConfig || {};
+          const chosen = remoteNewer ? { ...loc, ...rem } : { ...rem, ...loc };
+          if (!chosen.apiKey) chosen.apiKey = rem.apiKey || loc.apiKey || "";
+          if (!chosen.model) chosen.model = rem.model || loc.model || "gemini-2.5-flash";
+          return chosen;
+        })(),
         ultimaGravacao: new Date().toLocaleTimeString("pt-BR")
       };
 
@@ -5265,7 +5273,8 @@ Retorne APENAS um JSON válido no formato:
           exerciciosGlobais: data.exerciciosGlobais || [],
           mensagensSuporte: data.mensagensSuporte || [],
           comentariosQuestoes: data.comentariosQuestoes || {},
-          comentariosSimulados: data.comentariosSimulados || {}
+          comentariosSimulados: data.comentariosSimulados || {},
+          aiConfig: data.aiConfig || { apiKey: "", model: "gemini-2.5-flash" }
         },
         updated_at: new Date().toISOString()
       };
@@ -5426,6 +5435,8 @@ Retorne APENAS um JSON válido no formato:
     let supportFeedbackErr = "";
     let jsonImportFeedbackMsg = "";
     let jsonImportFeedbackErr = "";
+    let aiConfigFeedbackMsg = "";
+    let aiConfigFeedbackErr = "";
 
     function parseAndNormalizeQuestionPackage(rawJsonText, fallbackTitle = "") {
       let parsed;
@@ -7996,13 +8007,16 @@ function renderFirstLoginGateView(ws, displayName) {
           </div>
           <div class="sub">Informe opcionalmente uma chave da API do Google Gemini para gerar novas semanas de cronograma, resumos e questões inéditas automaticamente sempre que o aluno concluir uma semana. Sem chave, o sistema usa o banco completo anti-repetição do edital PMPE.</div>
           <div class="field-row" style="margin-top:10px; align-items:center;">
-            <input type="password" id="aiApiKeyInput" value="${(root.aiConfig && root.aiConfig.apiKey) ? root.aiConfig.apiKey : ""}" placeholder="Cole sua chave Gemini API (AIza...)" style="flex:1; min-width:240px;" />
+            <input type="password" id="aiApiKeyInput" name="gemini_api_token_qap" autocomplete="new-password" data-lpignore="true" value="${(root.aiConfig && root.aiConfig.apiKey) ? root.aiConfig.apiKey.replace(/"/g, "&quot;") : ""}" placeholder="Cole sua chave Gemini API (AIza... ou AQ...)" style="flex:1; min-width:240px;" />
+            <button type="button" id="btnToggleAiKeyVis">Ver</button>
             <select id="aiModelSelect">
               <option value="gemini-2.5-flash" ${(!root.aiConfig || root.aiConfig.model === "gemini-2.5-flash") ? "selected" : ""}>gemini-2.5-flash (Rápido)</option>
               <option value="gemini-2.5-pro" ${(root.aiConfig && root.aiConfig.model === "gemini-2.5-pro") ? "selected" : ""}>gemini-2.5-pro (Avançado)</option>
             </select>
-            <button type="button" class="primary" id="btnSaveAiConfig">Salvar Config IA</button>
+            <button type="button" class="success" id="btnSaveAiConfig">Salvar Config IA</button>
           </div>
+          ${aiConfigFeedbackErr ? `<div class="msg-err">${aiConfigFeedbackErr}</div>` : ""}
+          ${aiConfigFeedbackMsg ? `<div class="msg-ok">${aiConfigFeedbackMsg}</div>` : ""}
         </div>
 
         <div class="panel" style="border-color: #f59e0b;">
@@ -8058,14 +8072,37 @@ function renderFirstLoginGateView(ws, displayName) {
         </div>
       `;
 
+      const btnToggleAiVis = document.getElementById("btnToggleAiKeyVis");
+      const aiKeyEl = document.getElementById("aiApiKeyInput");
+      if (btnToggleAiVis && aiKeyEl) {
+        btnToggleAiVis.onclick = () => {
+          const isPwd = aiKeyEl.type === "password";
+          aiKeyEl.type = isPwd ? "text" : "password";
+          btnToggleAiVis.textContent = isPwd ? "Ocultar" : "Ver";
+        };
+      }
+
       const btnSaveAi = document.getElementById("btnSaveAiConfig");
       if (btnSaveAi) {
-        btnSaveAi.onclick = () => {
+        btnSaveAi.onclick = async () => {
+          aiConfigFeedbackMsg = "";
+          aiConfigFeedbackErr = "";
           if (!root.aiConfig) root.aiConfig = { apiKey: "", model: "gemini-2.5-flash" };
-          root.aiConfig.apiKey = document.getElementById("aiApiKeyInput").value.trim();
-          root.aiConfig.model = document.getElementById("aiModelSelect").value;
+          const keyVal = document.getElementById("aiApiKeyInput").value.trim();
+          const modelVal = document.getElementById("aiModelSelect").value;
+          if (keyVal && keyVal.length < 20) {
+            aiConfigFeedbackErr = "Atenção: essa chave parece curta demais (pode ser sua senha de login preenchida pelo navegador). Cole a chave completa da API Gemini (começa com AIza... ou AQ...).";
+            renderAll();
+            return;
+          }
+          root.aiConfig.apiKey = keyVal;
+          root.aiConfig.model = modelVal;
+          aiConfigFeedbackMsg = keyVal
+            ? "✅ Chave API Gemini salva e sincronizada! A aba Redação IA já está liberada para todos os alunos."
+            : "Chave removida. Sistema voltou para o Modo IA Local.";
           persistAll("Configuração de IA salva");
           renderAll();
+          await syncNow(true);
         };
       }
 
