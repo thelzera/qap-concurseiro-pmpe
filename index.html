@@ -1399,6 +1399,29 @@
       margin-left: 4px;
     }
 
+  
+    .confirm-del-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 10090;
+      background: rgba(2, 6, 23, 0.84);
+      backdrop-filter: blur(4px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+    }
+    .confirm-del-card {
+      width: min(430px, 100%);
+      background: #0f172a;
+      border: 2px solid #ef4444;
+      border-radius: 18px;
+      padding: 22px;
+      box-shadow: 0 24px 55px rgba(0, 0, 0, 0.85), 0 0 30px rgba(239, 68, 68, 0.25);
+      text-align: center;
+      animation: popIn 0.2s ease-out both;
+    }
+
   </style>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col selection:bg-amber-500 selection:text-slate-950">
@@ -3410,45 +3433,48 @@ function formatarAlternativa(alt) {
       return EDITAL_PMPE_COMPLETO[fallbackIdx % EDITAL_PMPE_COMPLETO.length];
     }
 
-    async function callGeminiAI(promptText) {
+    async function callGeminiAI(promptText, timeoutMs = 14000) {
       const apiKey = (root.aiConfig && root.aiConfig.apiKey) ? root.aiConfig.apiKey.trim() : "";
       if (!apiKey) return null;
-      const preferredModel = (root.aiConfig && root.aiConfig.model) ? root.aiConfig.model : "gemini-2.5-flash";
-      const candidateModels = [...new Set([preferredModel, "gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-latest", "gemini-2.0-flash-lite"])];
+      const candidateModels = [
+        "gemini-2.0-flash",
+        "gemini-2.5-flash-lite",
+        "gemini-2.0-flash-lite",
+        "gemini-2.5-flash",
+        "gemini-flash-latest"
+      ];
       let res = null;
       let lastErrStatus = 0;
       for (const mName of candidateModels) {
         const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(mName)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-        for (let attempt = 0; attempt < 2; attempt++) {
-          try {
-            res = await fetch(url, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                contents: [{ parts: [{ text: promptText }] }],
-                generationConfig: { responseMimeType: "application/json" }
-              })
-            });
-            lastErrStatus = res.status;
-            if (res.ok) {
-              if (root.aiConfig) root.aiConfig.model = mName;
-              break;
-            }
-            if ([429, 500, 502, 503, 504].includes(res.status) && attempt === 0) {
-              await new Promise(r => setTimeout(r, 900));
-              continue;
-            }
-            break;
-          } catch (netErr) {
-            lastErrStatus = 0;
-            if (attempt === 0) {
-              await new Promise(r => setTimeout(r, 900));
-              continue;
-            }
-          }
+        const genCfg = { responseMimeType: "application/json" };
+        if (mName.includes("2.5")) {
+          genCfg.thinkingConfig = { thinkingBudget: 0 };
         }
-        if (res && res.ok) break;
-        if (res && ![404, 429, 500, 502, 503, 504].includes(res.status)) break;
+        const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+        const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+        try {
+          res = await fetch(url, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            signal: ctrl ? ctrl.signal : undefined,
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: promptText }] }],
+              generationConfig: genCfg
+            })
+          });
+          lastErrStatus = res.status;
+          if (res.ok) {
+            if (root.aiConfig) root.aiConfig.model = mName;
+            if (timer) clearTimeout(timer);
+            break;
+          }
+          if (timer) clearTimeout(timer);
+          if (![400, 404, 429, 500, 502, 503, 504].includes(res.status)) break;
+        } catch (netErr) {
+          if (timer) clearTimeout(timer);
+          lastErrStatus = 504;
+        }
       }
       if (!res || !res.ok) throw new Error(`Gemini API HTTP ${lastErrStatus || (res ? res.status : 0)}`);
       const data = await res.json();
@@ -5752,6 +5778,35 @@ Retorne APENAS um JSON válido no formato:
     let aiConfigFeedbackMsg = "";
     let aiConfigFeedbackErr = "";
 
+    function openConfirmDeleteModal(nomeItem, onConfirm) {
+      const old = document.getElementById("confirmDeleteModalOverlay");
+      if (old) old.remove();
+      const overlay = document.createElement("div");
+      overlay.id = "confirmDeleteModalOverlay";
+      overlay.className = "confirm-del-overlay";
+      overlay.innerHTML = `
+        <div class="confirm-del-card">
+          <div style="font-size:2rem; margin-bottom:6px;">⚠️</div>
+          <div style="font-size:1.08rem; font-weight:800; color:#fca5a5; margin-bottom:8px;">Confirmar Exclusão</div>
+          <div style="font-size:0.92rem; color:#f8fafc; margin-bottom:18px; line-height:1.5;">
+            Tem certeza que deseja excluir <strong style="color:#fde047;">${nomeItem}</strong>?
+          </div>
+          <div style="display:flex; gap:10px; justify-content:center; flex-wrap:wrap;">
+            <button type="button" id="btnCancelConfirmDel" style="min-width:120px;">Cancelar</button>
+            <button type="button" id="btnOkConfirmDel" class="danger" style="min-width:140px; background:#dc2626; color:#fff; border-color:#f87171;">Sim, Excluir</button>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(overlay);
+      const close = () => { const el = document.getElementById("confirmDeleteModalOverlay"); if (el) el.remove(); };
+      overlay.onclick = (e) => { if (e.target === overlay) close(); };
+      document.getElementById("btnCancelConfirmDel").onclick = close;
+      document.getElementById("btnOkConfirmDel").onclick = async () => {
+        close();
+        if (typeof onConfirm === "function") await onConfirm();
+      };
+    }
+
     function confirmExcluir(nomeItem) {
       return window.confirm(`Tem certeza que deseja excluir ${nomeItem}?`);
     }
@@ -7813,11 +7868,11 @@ function renderFirstLoginGateView(ws, displayName) {
           btn.onclick = () => {
             const id = btn.getAttribute("data-del-ex-hist");
             const _exItem = (ws.exerciciosHistorico || []).find(x => x.id === id);
-            if (!confirmExcluir(_exItem ? `o exercício "${_exItem.titulo || _exItem.assunto || id}"` : "este exercício do histórico")) return;
-            ws.exerciciosHistorico = ws.exerciciosHistorico.filter(h => h.id !== id);
-            if (exHistoricoAbertoId === id) exHistoricoAbertoId = null;
-            persistAll("Registro de exercício removido");
-            renderAll();
+            openConfirmDeleteModal(_exItem ? `o exercício "${_exItem.titulo || _exItem.assunto || id}"` : "este exercício do histórico", () => {
+              ws.exerciciosHistorico = (ws.exerciciosHistorico || []).filter(h => h.id !== id);
+              persistAll("Registro de exercício excluído");
+              renderAll();
+            });
           };
         });
         const btnFechar = document.getElementById("btnFecharExHistResumo");
@@ -8228,14 +8283,14 @@ function renderFirstLoginGateView(ws, displayName) {
       });
       simHistDiv.querySelectorAll("[data-del-sim-hist]").forEach(btn => {
         btn.onclick = () => {
-          const id = btn.getAttribute("data-del-sim-hist");
+            const id = btn.getAttribute("data-del-sim-hist");
             const _simItem = (ws.simuladosHistorico || []).find(x => x.id === id);
-            if (!confirmExcluir(_simItem ? `o simulado "${_simItem.titulo || id}"` : "este simulado do histórico")) return;
-          ws.simuladosHistorico = ws.simuladosHistorico.filter(h => h.id !== id);
-          if (simHistoricoAbertoId === id) simHistoricoAbertoId = null;
-          persistAll("Registro de simulado removido do histórico");
-          renderAll();
-        };
+            openConfirmDeleteModal(_simItem ? `o simulado "${_simItem.titulo || id}"` : "este simulado do histórico", () => {
+              ws.simuladosHistorico = (ws.simuladosHistorico || []).filter(h => h.id !== id);
+              persistAll("Registro de simulado excluído");
+              renderAll();
+            });
+          };
       });
       const btnFecharSimH = document.getElementById("btnFecharSimHistResumo");
       if (btnFecharSimH) {
@@ -10204,7 +10259,9 @@ Retorne APENAS um JSON válido com esta estrutura exata:
               const selStart = isTypingChat ? activeEl.selectionStart : null;
               const selEnd = isTypingChat ? activeEl.selectionEnd : null;
               // Evita piscar a tela quando já está vendo os gabaritos depois da batalha (status finished estável) ou lendo um gabarito do histórico
-              const isViewingFinishedResults = Boolean(room && room.status === "finished" && prevStatus === "finished");
+              const isViewingFinishedResults = Boolean(
+                (room && room.status === "finished" && (prevStatus === "finished" || document.getElementById("battleFinishedResultsRoot")))
+              );
               const isViewingHistoryGabarito = Boolean(!room && battleHistoricoAbertoId);
               const statusChanged = prevStatus !== newStatus;
               // Só re-renderiza a tela principal se NÃO estiver digitando/interagindo no chat (ou se o status da sala mudou!)
@@ -10381,91 +10438,88 @@ Retorne APENAS um JSON válido com esta estrutura exata:
 
     async function generateBattleQuestionsAI(qtd, disciplinasSelecionadas, onProgress = null) {
       const discTxt = (!disciplinasSelecionadas || disciplinasSelecionadas.includes("ALL"))
-        ? "todas as disciplinas do edital PMPE (Língua Portuguesa, História de Pernambuco, Raciocínio Lógico, Informática, Direito Constitucional, Direitos Humanos e Legislação Extravagante)"
+        ? "Língua Portuguesa, História de PE, Raciocínio Lógico, Informática, Direito Constitucional, Direitos Humanos e Legislação Extravagante"
         : disciplinasSelecionadas.join(", ");
 
-      const batchSize = 10;
-      const totalBatches = Math.ceil(qtd / batchSize);
+      // Lotes paralelos para ser MUITO mais rápido (5Q = 1 lote, 15Q = 2 lotes simultâneos, 60Q = ondas de 3 lotes)
+      const batchSize = qtd <= 10 ? qtd : (qtd <= 20 ? 8 : 10);
+      const batchCounts = [];
+      let rem = qtd;
+      while (rem > 0) {
+        const take = Math.min(batchSize, rem);
+        batchCounts.push(take);
+        rem -= take;
+      }
+
       const collected = [];
+      const totalBatches = batchCounts.length;
 
-      for (let b = 0; b < totalBatches; b++) {
-        const remaining = qtd - collected.length;
-        const askCount = Math.min(batchSize, remaining);
-        const avoidList = collected.slice(-20).map(q => q.enunciado);
-        if (typeof onProgress === "function") {
-          await onProgress(collected.length, qtd, b + 1, totalBatches);
-        }
-
-        const prompt = `Você é um elaborador oficial da banca Instituto AOCP para o concurso de Soldado da Polícia Militar de Pernambuco (PMPE).
-Crie exatamente ${askCount} questões INÉDITAS (lote ${b + 1} de ${totalBatches}), gabaritadas e comentadas para uma BATALHA ONLINE cobrindo: ${discTxt}.
-NÃO repita nenhuma questão parecida com estas já geradas: ${JSON.stringify(avoidList)}.
-Cada questão deve ter 4 alternativas ("A) ...", "B) ...", "C) ...", "D) ..."), campo "correta" (0=A, 1=B, 2=C, 3=D) bem variado e "explicacoesAlternativas" com 4 itens curtos e objetivos explicando o erro/acerto de cada letra.
-Retorne APENAS um JSON válido:
-{
-  "questoes": [
-    {
-      "disciplina": "Nome da Disciplina",
-      "enunciado": "Enunciado completo estilo Instituto AOCP...",
-      "alternativas": ["A) ...", "B) ...", "C) ...", "D) ..."],
-      "correta": 1,
-      "explicacoesAlternativas": ["A) Incorreta: ...", "B) Correta: ...", "C) Incorreta: ...", "D) Incorreta: ..."]
-    }
-  ]
-}`;
-        let aiRes = null;
-        try {
-          aiRes = await callGeminiAI(prompt);
-        } catch (aiErr) {
-          console.warn("Gemini indisponível na batalha (usando banco PMPE local):", aiErr);
-        }
-        if (aiRes && Array.isArray(aiRes.questoes) && aiRes.questoes.length > 0) {
-          aiRes.questoes.slice(0, askCount).forEach(q => {
-            collected.push({
-              numero: collected.length + 1,
-              disciplina: q.disciplina || "PMPE AOCP",
-              enunciado: q.enunciado,
-              alternativas: q.alternativas,
-              correta: Number(q.correta) || 0,
-              explicacoesAlternativas: q.explicacoesAlternativas || []
-            });
+      function pickLocalFallbackQuestions(askCount, usedSet) {
+        const pool = [];
+        const allEx = [
+          ...((typeof DEFAULT_EXERCICIOS_PADRAO !== "undefined" && Array.isArray(DEFAULT_EXERCICIOS_PADRAO)) ? DEFAULT_EXERCICIOS_PADRAO : []),
+          ...(Array.isArray(root.exerciciosGlobais) ? root.exerciciosGlobais : []),
+          ...((typeof DEFAULT_SIMULADOS !== "undefined" && Array.isArray(DEFAULT_SIMULADOS)) ? DEFAULT_SIMULADOS : [])
+        ];
+        allEx.forEach(tbl => {
+          if (!tbl || !Array.isArray(tbl.questoes)) return;
+          tbl.questoes.forEach(q => {
+            const discQ = q.disciplina || tbl.disciplina || "PMPE AOCP";
+            const matchDisc = !disciplinasSelecionadas || disciplinasSelecionadas.includes("ALL") || disciplinasSelecionadas.includes(discQ);
+            if (matchDisc && q.enunciado && !usedSet.has(q.enunciado)) {
+              pool.push({ ...q, disciplina: discQ });
+            }
           });
-        } else {
-          // Fallback automático para banco local PMPE/AOCP (nunca trava no erro 503!)
-          const pool = [];
-          const usedEnunc = new Set(collected.map(x => x.enunciado));
-          const allEx = [
-            ...((typeof DEFAULT_EXERCICIOS_PADRAO !== "undefined" && Array.isArray(DEFAULT_EXERCICIOS_PADRAO)) ? DEFAULT_EXERCICIOS_PADRAO : []),
-            ...(Array.isArray(root.exerciciosGlobais) ? root.exerciciosGlobais : []),
-            ...((typeof DEFAULT_SIMULADOS !== "undefined" && Array.isArray(DEFAULT_SIMULADOS)) ? DEFAULT_SIMULADOS : [])
-          ];
+        });
+        if (pool.length < askCount) {
           allEx.forEach(tbl => {
             if (!tbl || !Array.isArray(tbl.questoes)) return;
             tbl.questoes.forEach(q => {
-              const discQ = q.disciplina || tbl.disciplina || "PMPE AOCP";
-              const matchDisc = !disciplinasSelecionadas || disciplinasSelecionadas.includes("ALL") || disciplinasSelecionadas.includes(discQ);
-              if (matchDisc && q.enunciado && !usedEnunc.has(q.enunciado)) {
-                pool.push({ ...q, disciplina: discQ });
+              if (q.enunciado && !usedSet.has(q.enunciado)) {
+                pool.push({ ...q, disciplina: q.disciplina || tbl.disciplina || "PMPE AOCP" });
               }
             });
           });
-          if (pool.length < askCount) {
-            allEx.forEach(tbl => {
-              if (!tbl || !Array.isArray(tbl.questoes)) return;
-              tbl.questoes.forEach(q => {
-                if (q.enunciado && !usedEnunc.has(q.enunciado)) {
-                  pool.push({ ...q, disciplina: q.disciplina || tbl.disciplina || "PMPE AOCP" });
-                }
-              });
-            });
+        }
+        for (let i = pool.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [pool[i], pool[j]] = [pool[j], pool[i]];
+        }
+        return pool.slice(0, askCount);
+      }
+
+      async function runSingleBatch(askCount, batchIdx) {
+        const prompt = `Banca Instituto AOCP (Soldado PMPE). Crie ${askCount} questões inéditas e objetivas (lote ${batchIdx + 1}/${totalBatches}) sobre: ${discTxt}.
+4 alternativas ("A) ...", "B) ...", "C) ...", "D) ..."), "correta" (0 a 3) variado e "explicacoesAlternativas" (4 frases curtas de 1 linha).
+JSON puro:
+{"questoes":[{"disciplina":"...","enunciado":"...","alternativas":["A) ...","B) ...","C) ...","D) ..."],"correta":0,"explicacoesAlternativas":["A) ...","B) ...","C) ...","D) ..."]}]}`;
+        try {
+          const aiRes = await callGeminiAI(prompt, 13000);
+          if (aiRes && Array.isArray(aiRes.questoes) && aiRes.questoes.length > 0) {
+            return aiRes.questoes.slice(0, askCount);
           }
-          for (let i = pool.length - 1; i > 0; i--) {
-            const j = Math.floor(Math.random() * (i + 1));
-            [pool[i], pool[j]] = [pool[j], pool[i]];
-          }
-          if (pool.length === 0) {
-            throw new Error("A API Gemini retornou erro 503 (sobrecarregada) e não há questões locais suficientes.");
-          }
-          pool.slice(0, askCount).forEach(q => {
+        } catch (err) {
+          console.warn(`Lote ${batchIdx + 1} usando banco PMPE instantâneo:`, err);
+        }
+        return null;
+      }
+
+      const usedEnunc = new Set();
+      const waveSize = 3;
+      for (let start = 0; start < batchCounts.length; start += waveSize) {
+        if (typeof onProgress === "function") {
+          await onProgress(collected.length, qtd, Math.min(start + 1, totalBatches), totalBatches);
+        }
+        const wave = batchCounts.slice(start, start + waveSize);
+        const results = await Promise.all(wave.map((cnt, idx) => runSingleBatch(cnt, start + idx)));
+        results.forEach((resList, idx) => {
+          const askCount = wave[idx];
+          const sourceList = (Array.isArray(resList) && resList.length > 0)
+            ? resList
+            : pickLocalFallbackQuestions(askCount, usedEnunc);
+          sourceList.forEach(q => {
+            if (collected.length >= qtd) return;
+            if (!q || !q.enunciado || !Array.isArray(q.alternativas)) return;
             usedEnunc.add(q.enunciado);
             collected.push({
               numero: collected.length + 1,
@@ -10473,10 +10527,26 @@ Retorne APENAS um JSON válido:
               enunciado: q.enunciado,
               alternativas: q.alternativas,
               correta: Number(q.correta) || 0,
-              explicacoesAlternativas: q.explicacoesAlternativas || []
+              explicacoesAlternativas: Array.isArray(q.explicacoesAlternativas) ? q.explicacoesAlternativas : []
             });
           });
-        }
+        });
+      }
+
+      if (collected.length < qtd) {
+        const extra = pickLocalFallbackQuestions(qtd - collected.length, usedEnunc);
+        extra.forEach(q => {
+          if (collected.length >= qtd) return;
+          usedEnunc.add(q.enunciado);
+          collected.push({
+            numero: collected.length + 1,
+            disciplina: q.disciplina || "PMPE AOCP",
+            enunciado: q.enunciado,
+            alternativas: q.alternativas,
+            correta: Number(q.correta) || 0,
+            explicacoesAlternativas: Array.isArray(q.explicacoesAlternativas) ? q.explicacoesAlternativas : []
+          });
+        });
       }
 
       if (typeof onProgress === "function") {
@@ -10763,11 +10833,12 @@ Retorne APENAS um JSON válido:
           btn.onclick = () => {
             const id = btn.getAttribute("data-del-bat-hist");
             const _batItem = (ws.batalhasHistorico || []).find(x => x.id === id);
-            if (!confirmExcluir(_batItem ? `a batalha "${_batItem.nomeSala || _batItem.titulo || id}"` : "esta batalha do histórico")) return;
-            ws.batalhasHistorico = ws.batalhasHistorico.filter(h => h.id !== id);
-            if (battleHistoricoAbertoId === id) battleHistoricoAbertoId = null;
-            persistAll("Batalha removida do histórico");
-            renderAll();
+            openConfirmDeleteModal(_batItem ? `a batalha "${_batItem.nomeSala || _batItem.titulo || id}"` : "esta batalha do histórico", () => {
+              ws.batalhasHistorico = (ws.batalhasHistorico || []).filter(h => h.id !== id);
+              if (battleHistoricoAbertoId === id) battleHistoricoAbertoId = null;
+              persistAll("Histórico de batalha excluído");
+              renderAll();
+            });
           };
         });
         const btnF = document.getElementById("btnFecharBatHistResumo");
@@ -10801,12 +10872,13 @@ Retorne APENAS um JSON válido:
 
         const bindAdminRoomControls = () => {
           const btnDel = document.getElementById("btnAdminExcluirSalaAtual");
-          if (btnDel) btnDel.onclick = async () => {
-            if (!confirmExcluir(`a sala "${activeRoom.nome || activeRoom.id}"`)) return;
-            await deleteBattleRoomOnline(activeRoom.id);
-            battleActiveRoomId = null;
-            battleSpectatorMode = false;
-            renderAll();
+          if (btnDel) btnDel.onclick = () => {
+            openConfirmDeleteModal(`a sala "${activeRoom.nome || activeRoom.id}"`, async () => {
+              await deleteBattleRoomOnline(activeRoom.id);
+              battleActiveRoomId = null;
+              battleSpectatorMode = false;
+              renderAll();
+            });
           };
           const btnEnd = document.getElementById("btnAdminForcarFim");
           if (btnEnd) btnEnd.onclick = async () => {
@@ -10886,12 +10958,13 @@ Retorne APENAS um JSON válido:
           });
 
           const btnEnc = document.getElementById("btnEncerrarSalaHost");
-          if (btnEnc) btnEnc.onclick = async () => {
-            if (!confirmExcluir(`a sala "${activeRoom.nome || activeRoom.id}"`)) return;
-            await deleteBattleRoomOnline(activeRoom.id);
-            battleActiveRoomId = null;
-            battleSpectatorMode = false;
-            renderAll();
+          if (btnEnc) btnEnc.onclick = () => {
+            openConfirmDeleteModal(`a sala "${activeRoom.nome || activeRoom.id}"`, async () => {
+              await deleteBattleRoomOnline(activeRoom.id);
+              battleActiveRoomId = null;
+              battleSpectatorMode = false;
+              renderAll();
+            });
           };
 
           const btnIni = document.getElementById("btnIniciarBatalhaHost");
@@ -11120,7 +11193,7 @@ Retorne APENAS um JSON válido:
             <div class="panel" style="border-color:#10b981;">
               <div class="row-controls">
                 <div>
-                  <div class="timer-kicker" style="margin-bottom:4px;">🏁 BATALHA FINALIZADA • GABARITO LIBERADO</div>
+                  <div id="battleFinishedResultsRoot" class="timer-kicker" style="margin-bottom:4px;">🏁 BATALHA FINALIZADA • GABARITO LIBERADO</div>
                   <strong class="text-white text-lg">🏆 Resultado — ${activeRoom.nome}</strong>
                   <div class="sub">${activeRoom.aposta > 0 ? `Pote Total: <strong>${activeRoom.poteTotal || poteAtual} pts</strong> (entregue ao 1º lugar!)` : "Rodada Grátis"} • O chat flutuante permanece ativo por <strong>5 minutos</strong>!</div>
                 </div>
@@ -11317,12 +11390,17 @@ Retorne APENAS um JSON válido:
       });
 
       mainContent.querySelectorAll("[data-admin-del-room]").forEach(btn => {
-        btn.onclick = async () => {
+        btn.onclick = () => {
           const rid = btn.getAttribute("data-admin-del-room");
           const _rmItem = battleRoomsCache[rid];
-          if (!confirmExcluir(_rmItem ? `a sala "${_rmItem.nome || rid}"` : "esta sala")) return;
-          await deleteBattleRoomOnline(rid);
-          renderAll();
+          openConfirmDeleteModal(_rmItem ? `a sala "${_rmItem.nome || rid}"` : "esta sala", async () => {
+            await deleteBattleRoomOnline(rid);
+            if (battleActiveRoomId === rid) {
+              battleActiveRoomId = null;
+              battleSpectatorMode = false;
+            }
+            renderAll();
+          });
         };
       });
 
