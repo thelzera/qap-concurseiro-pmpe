@@ -3414,25 +3414,43 @@ function formatarAlternativa(alt) {
       const apiKey = (root.aiConfig && root.aiConfig.apiKey) ? root.aiConfig.apiKey.trim() : "";
       if (!apiKey) return null;
       const preferredModel = (root.aiConfig && root.aiConfig.model) ? root.aiConfig.model : "gemini-2.5-flash";
-      const candidateModels = [...new Set([preferredModel, "gemini-2.5-flash", "gemini-flash-latest", "gemini-2.0-flash"])];
+      const candidateModels = [...new Set([preferredModel, "gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-latest", "gemini-2.0-flash-lite"])];
       let res = null;
+      let lastErrStatus = 0;
       for (const mName of candidateModels) {
         const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(mName)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-        res = await fetch(url, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: promptText }] }],
-            generationConfig: { responseMimeType: "application/json" }
-          })
-        });
-        if (res.ok) {
-          if (root.aiConfig) root.aiConfig.model = mName;
-          break;
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            res = await fetch(url, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                contents: [{ parts: [{ text: promptText }] }],
+                generationConfig: { responseMimeType: "application/json" }
+              })
+            });
+            lastErrStatus = res.status;
+            if (res.ok) {
+              if (root.aiConfig) root.aiConfig.model = mName;
+              break;
+            }
+            if ([429, 500, 502, 503, 504].includes(res.status) && attempt === 0) {
+              await new Promise(r => setTimeout(r, 900));
+              continue;
+            }
+            break;
+          } catch (netErr) {
+            lastErrStatus = 0;
+            if (attempt === 0) {
+              await new Promise(r => setTimeout(r, 900));
+              continue;
+            }
+          }
         }
-        if (res.status !== 404) break;
+        if (res && res.ok) break;
+        if (res && ![404, 429, 500, 502, 503, 504].includes(res.status)) break;
       }
-      if (!res || !res.ok) throw new Error(`Gemini API HTTP ${res ? res.status : 0}`);
+      if (!res || !res.ok) throw new Error(`Gemini API HTTP ${lastErrStatus || (res ? res.status : 0)}`);
       const data = await res.json();
       const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
       if (!text) return null;
@@ -5717,7 +5735,12 @@ Retorne APENAS um JSON válido no formato:
     let pendingBattleRoomLinkId = (() => {
       try {
         const params = new URLSearchParams(window.location.search);
-        return params.get("sala") || null;
+        const qSala = params.get("sala");
+        if (qSala) return qSala.trim();
+        const hash = String(window.location.hash || "");
+        const m = hash.match(/sala=([^&]+)/i);
+        if (m && m[1]) return decodeURIComponent(m[1]).trim();
+        return null;
       } catch (_) { return null; }
     })();
     let cloudSyncTimer = null;
@@ -5728,6 +5751,10 @@ Retorne APENAS um JSON válido no formato:
     let jsonImportFeedbackErr = "";
     let aiConfigFeedbackMsg = "";
     let aiConfigFeedbackErr = "";
+
+    function confirmExcluir(nomeItem) {
+      return window.confirm(`Tem certeza que deseja excluir ${nomeItem}?`);
+    }
 
     function parseAndNormalizeQuestionPackage(rawJsonText, fallbackTitle = "") {
       let parsed;
@@ -5813,10 +5840,6 @@ Retorne APENAS um JSON válido no formato:
         supportFeedbackMsg = "";
         supportFeedbackErr = "";
         renderFloatingSupportWidget();
-      if (typeof renderBattleFloatingChat === 'function') renderBattleFloatingChat(false);
-      if (pendingBattleRoomLinkId && typeof tryConsumePendingBattleRoomLink === 'function') {
-        tryConsumePendingBattleRoomLink();
-      }
       };
       document.body.appendChild(fab);
 
@@ -7789,6 +7812,8 @@ function renderFirstLoginGateView(ws, displayName) {
         mainContent.querySelectorAll("[data-del-ex-hist]").forEach(btn => {
           btn.onclick = () => {
             const id = btn.getAttribute("data-del-ex-hist");
+            const _exItem = (ws.exerciciosHistorico || []).find(x => x.id === id);
+            if (!confirmExcluir(_exItem ? `o exercício "${_exItem.titulo || _exItem.assunto || id}"` : "este exercício do histórico")) return;
             ws.exerciciosHistorico = ws.exerciciosHistorico.filter(h => h.id !== id);
             if (exHistoricoAbertoId === id) exHistoricoAbertoId = null;
             persistAll("Registro de exercício removido");
@@ -8204,6 +8229,8 @@ function renderFirstLoginGateView(ws, displayName) {
       simHistDiv.querySelectorAll("[data-del-sim-hist]").forEach(btn => {
         btn.onclick = () => {
           const id = btn.getAttribute("data-del-sim-hist");
+            const _simItem = (ws.simuladosHistorico || []).find(x => x.id === id);
+            if (!confirmExcluir(_simItem ? `o simulado "${_simItem.titulo || id}"` : "este simulado do histórico")) return;
           ws.simuladosHistorico = ws.simuladosHistorico.filter(h => h.id !== id);
           if (simHistoricoAbertoId === id) simHistoricoAbertoId = null;
           persistAll("Registro de simulado removido do histórico");
@@ -9249,6 +9276,7 @@ function renderFirstLoginGateView(ws, displayName) {
             const pkg = pkgs[Number(pkgSel.value)];
             if (!pkg || pkg.ref.questoes.length <= 1) return;
             const qIdx = Number(qSel.value);
+            if (!confirmExcluir(`a questão ${qIdx + 1} de "${pkg.titulo}"`)) return;
             pkg.ref.questoes.splice(qIdx, 1);
             pkg.ref.questoes.forEach((item, i) => { item.numero = i + 1; });
             persistAll("Questão excluída pelo Mestre");
@@ -9337,6 +9365,8 @@ function renderFirstLoginGateView(ws, displayName) {
       mainContent.querySelectorAll("[data-del-global-sim]").forEach(btn => {
         btn.onclick = () => {
           const simId = btn.getAttribute("data-del-global-sim");
+            const _gsItem = (root.simuladosGlobais || []).find(x => x.id === simId);
+            if (!confirmExcluir(_gsItem ? `o simulado "${_gsItem.titulo || simId}"` : "este simulado")) return;
           if (!Array.isArray(root.deletedSimuladosIds)) root.deletedSimuladosIds = [];
           if (!root.deletedSimuladosIds.includes(simId)) root.deletedSimuladosIds.push(simId);
           root.simuladosGlobais = (root.simuladosGlobais || []).filter(s => s.id !== simId);
@@ -9358,6 +9388,8 @@ function renderFirstLoginGateView(ws, displayName) {
       mainContent.querySelectorAll("[data-del-global-ex]").forEach(btn => {
         btn.onclick = () => {
           const exId = btn.getAttribute("data-del-global-ex");
+            const _geItem = (root.exerciciosGlobais || []).find(x => x.id === exId);
+            if (!confirmExcluir(_geItem ? `o exercício "${_geItem.titulo || exId}"` : "este exercício")) return;
           if (!Array.isArray(root.deletedExerciciosIds)) root.deletedExerciciosIds = [];
           if (!root.deletedExerciciosIds.includes(exId)) root.deletedExerciciosIds.push(exId);
           root.exerciciosGlobais = (root.exerciciosGlobais || []).filter(b => b.id !== exId);
@@ -9398,6 +9430,8 @@ function renderFirstLoginGateView(ws, displayName) {
       mainContent.querySelectorAll("[data-sup-delete]").forEach(btn => {
         btn.onclick = () => {
           const msgId = btn.getAttribute("data-sup-delete");
+          const _supItem = (root.mensagensSuporte || []).find(m => m.id === msgId);
+          if (!confirmExcluir(_supItem ? `a mensagem de suporte de "${_supItem.apelido || "usuário"}"` : "esta mensagem de suporte")) return;
           root.mensagensSuporte = (root.mensagensSuporte || []).filter(m => m.id !== msgId);
           persistAll("Mensagem de suporte excluída");
           renderAll();
@@ -9899,6 +9933,8 @@ Retorne APENAS um JSON válido com esta estrutura exata:
       mainContent.querySelectorAll("[data-del-redacao]").forEach(btn => {
         btn.onclick = () => {
           const id = btn.getAttribute("data-del-redacao");
+            const _redItem = (ws.redacoesSalvas || []).find(x => x.id === id);
+            if (!confirmExcluir(_redItem ? `a redação "${_redItem.tema || id}"` : "esta redação")) return;
           ws.redacoesHistorico = ws.redacoesHistorico.filter(x => x.id !== id);
           if (redacaoResultadoAtual && redacaoResultadoAtual.id === id) redacaoResultadoAtual = null;
           persistAll("Redação removida do histórico");
@@ -10035,7 +10071,12 @@ Retorne APENAS um JSON válido com esta estrutura exata:
           const res = await fetch(getBattleCloudUrl(), { cache: "no-store" });
           if (res.ok) {
             const data = await res.json();
-            battleRoomsCache = (data && typeof data === "object") ? data : {};
+            const nextCache = (data && typeof data === "object") ? data : {};
+            if (battleActiveRoomId && !nextCache[battleActiveRoomId] && battleRoomsCache[battleActiveRoomId]) {
+              // Evita piscar/fechar o chat se houver latência momentânea na nuvem
+              nextCache[battleActiveRoomId] = battleRoomsCache[battleActiveRoomId];
+            }
+            battleRoomsCache = nextCache;
             try { localStorage.setItem(BATTLE_LOCAL_FALLBACK_KEY, JSON.stringify(battleRoomsCache)); } catch (_) {}
             return battleRoomsCache;
           }
@@ -10139,6 +10180,7 @@ Retorne APENAS um JSON válido com esta estrutura exata:
       } else {
         battleErrorMsg = "A batalha desta sala já começou ou foi encerrada.";
       }
+      if (typeof ensureBattleTimersRunning === "function") ensureBattleTimersRunning();
       renderAll();
     }
 
@@ -10155,14 +10197,27 @@ Retorne APENAS um JSON válido com esta estrutura exata:
             const newStatus = room ? room.status : null;
             if (secaoPrincipal === "BATALHA_ONLINE") {
               const activeEl = document.activeElement;
-              const isTypingChat = activeEl && activeEl.id === "inputBattleChatMsg";
-              const isTypingForm = activeEl && (activeEl.tagName === "INPUT" || activeEl.tagName === "TEXTAREA" || activeEl.tagName === "SELECT");
-              // Se mudou o status da sala (ex: waiting -> generating -> prep -> running -> finished), re-renderiza mesmo se estava no chat
-              if (!isTypingForm || (isTypingChat && prevStatus !== newStatus)) {
+              const chatRootEl = document.getElementById("battleFloatingChatRoot");
+              const isInsideChat = Boolean(chatRootEl && activeEl && chatRootEl.contains(activeEl));
+              const isTypingChat = Boolean(activeEl && activeEl.id === "inputBattleChatMsg");
+              const isTypingForm = Boolean(activeEl && (activeEl.tagName === "INPUT" || activeEl.tagName === "TEXTAREA" || activeEl.tagName === "SELECT"));
+              const selStart = isTypingChat ? activeEl.selectionStart : null;
+              const selEnd = isTypingChat ? activeEl.selectionEnd : null;
+              // Evita piscar a tela quando já está vendo os gabaritos depois da batalha (status finished estável) ou lendo um gabarito do histórico
+              const isViewingFinishedResults = Boolean(room && room.status === "finished" && prevStatus === "finished");
+              const isViewingHistoryGabarito = Boolean(!room && battleHistoricoAbertoId);
+              const statusChanged = prevStatus !== newStatus;
+              // Só re-renderiza a tela principal se NÃO estiver digitando/interagindo no chat (ou se o status da sala mudou!)
+              if (!isViewingFinishedResults && !isViewingHistoryGabarito && ((!isTypingForm && !isInsideChat) || statusChanged)) {
                 renderBatalhaOnlineView(getWorkspace(), root.usuarios[getActiveUserKey()]?.apelido || "Candidato");
                 if (isTypingChat) {
                   const inpAgain = document.getElementById("inputBattleChatMsg");
-                  if (inpAgain) inpAgain.focus();
+                  if (inpAgain) {
+                    inpAgain.focus();
+                    if (selStart !== null && selEnd !== null) {
+                      try { inpAgain.setSelectionRange(selStart, selEnd); } catch (_) {}
+                    }
+                  }
                 }
               }
             }
@@ -10357,20 +10412,71 @@ Retorne APENAS um JSON válido:
     }
   ]
 }`;
-        const aiRes = await callGeminiAI(prompt);
-        if (!aiRes || !Array.isArray(aiRes.questoes) || aiRes.questoes.length === 0) {
-          throw new Error(`A IA falhou no lote ${b + 1}/${totalBatches}. Verifique a chave Gemini em Painel Mestre → Motor IA.`);
+        let aiRes = null;
+        try {
+          aiRes = await callGeminiAI(prompt);
+        } catch (aiErr) {
+          console.warn("Gemini indisponível na batalha (usando banco PMPE local):", aiErr);
         }
-        aiRes.questoes.slice(0, askCount).forEach(q => {
-          collected.push({
-            numero: collected.length + 1,
-            disciplina: q.disciplina || "PMPE AOCP",
-            enunciado: q.enunciado,
-            alternativas: q.alternativas,
-            correta: Number(q.correta) || 0,
-            explicacoesAlternativas: q.explicacoesAlternativas || []
+        if (aiRes && Array.isArray(aiRes.questoes) && aiRes.questoes.length > 0) {
+          aiRes.questoes.slice(0, askCount).forEach(q => {
+            collected.push({
+              numero: collected.length + 1,
+              disciplina: q.disciplina || "PMPE AOCP",
+              enunciado: q.enunciado,
+              alternativas: q.alternativas,
+              correta: Number(q.correta) || 0,
+              explicacoesAlternativas: q.explicacoesAlternativas || []
+            });
           });
-        });
+        } else {
+          // Fallback automático para banco local PMPE/AOCP (nunca trava no erro 503!)
+          const pool = [];
+          const usedEnunc = new Set(collected.map(x => x.enunciado));
+          const allEx = [
+            ...((typeof DEFAULT_EXERCICIOS_PADRAO !== "undefined" && Array.isArray(DEFAULT_EXERCICIOS_PADRAO)) ? DEFAULT_EXERCICIOS_PADRAO : []),
+            ...(Array.isArray(root.exerciciosGlobais) ? root.exerciciosGlobais : []),
+            ...((typeof DEFAULT_SIMULADOS !== "undefined" && Array.isArray(DEFAULT_SIMULADOS)) ? DEFAULT_SIMULADOS : [])
+          ];
+          allEx.forEach(tbl => {
+            if (!tbl || !Array.isArray(tbl.questoes)) return;
+            tbl.questoes.forEach(q => {
+              const discQ = q.disciplina || tbl.disciplina || "PMPE AOCP";
+              const matchDisc = !disciplinasSelecionadas || disciplinasSelecionadas.includes("ALL") || disciplinasSelecionadas.includes(discQ);
+              if (matchDisc && q.enunciado && !usedEnunc.has(q.enunciado)) {
+                pool.push({ ...q, disciplina: discQ });
+              }
+            });
+          });
+          if (pool.length < askCount) {
+            allEx.forEach(tbl => {
+              if (!tbl || !Array.isArray(tbl.questoes)) return;
+              tbl.questoes.forEach(q => {
+                if (q.enunciado && !usedEnunc.has(q.enunciado)) {
+                  pool.push({ ...q, disciplina: q.disciplina || tbl.disciplina || "PMPE AOCP" });
+                }
+              });
+            });
+          }
+          for (let i = pool.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [pool[i], pool[j]] = [pool[j], pool[i]];
+          }
+          if (pool.length === 0) {
+            throw new Error("A API Gemini retornou erro 503 (sobrecarregada) e não há questões locais suficientes.");
+          }
+          pool.slice(0, askCount).forEach(q => {
+            usedEnunc.add(q.enunciado);
+            collected.push({
+              numero: collected.length + 1,
+              disciplina: q.disciplina || "PMPE AOCP",
+              enunciado: q.enunciado,
+              alternativas: q.alternativas,
+              correta: Number(q.correta) || 0,
+              explicacoesAlternativas: q.explicacoesAlternativas || []
+            });
+          });
+        }
       }
 
       if (typeof onProgress === "function") {
@@ -10490,6 +10596,10 @@ Retorne APENAS um JSON válido:
           battleChatLastSeenId = Math.max(battleChatLastSeenId, latestMsgId);
           battleChatLastNotifiedId = Math.max(battleChatLastNotifiedId, latestMsgId);
           renderBattleFloatingChat(true);
+          setTimeout(() => {
+            const inpEl = document.getElementById("inputBattleChatMsg");
+            if (inpEl && !inpEl.disabled) inpEl.focus();
+          }, 30);
         };
         return;
       }
@@ -10532,11 +10642,17 @@ Retorne APENAS um JSON válido:
       const scrollEl = document.getElementById("battleChatMsgsScroll");
       if (scrollEl) scrollEl.scrollTop = scrollEl.scrollHeight;
 
+      wrap.addEventListener("mousedown", (e) => e.stopPropagation());
+      wrap.addEventListener("click", (e) => e.stopPropagation());
+      wrap.addEventListener("keydown", (e) => e.stopPropagation());
+
       const btnClearAdm = document.getElementById("btnClearBattleChatAdmin");
       if (btnClearAdm) {
         btnClearAdm.onclick = async () => {
-          room.chat = [{ id: Date.now(), authorKey: "system", author: "COMANDO", hora: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }), texto: "Chat limpo pelo Mestre/Admin." }];
-          await saveBattleRoomOnline(room);
+          const liveRoom = battleActiveRoomId ? battleRoomsCache[battleActiveRoomId] : null;
+          if (!liveRoom) return;
+          liveRoom.chat = [{ id: Date.now(), authorKey: "system", author: "COMANDO", hora: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }), texto: "Chat limpo pelo Mestre/Admin." }];
+          await saveBattleRoomOnline(liveRoom);
           renderBattleFloatingChat(false);
         };
       }
@@ -10549,34 +10665,47 @@ Retorne APENAS um JSON válido:
         renderBattleFloatingChat(true);
       };
       const inp = document.getElementById("inputBattleChatMsg");
+      const btnSend = document.getElementById("btnSendBattleChat");
       if (inp) {
         inp.oninput = (e) => { battleChatDraft = e.target.value; };
         inp.onkeydown = (e) => {
+          e.stopPropagation();
           if (e.key === "Enter") {
             e.preventDefault();
-            document.getElementById("btnSendBattleChat").click();
+            if (btnSend) btnSend.click();
           }
         };
       }
-      document.getElementById("btnSendBattleChat").onclick = async () => {
-        if (chatExpired) return;
-        const txt = (battleChatDraft || "").trim();
-        if (!txt) return;
-        const displayName = root.usuarios[userKey]?.apelido || userKey;
-        if (!Array.isArray(room.chat)) room.chat = [];
-        room.chat.push({
-          id: Date.now(),
-          authorKey: userKey,
-          author: displayName,
-          hora: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }),
-          texto: txt.slice(0, 240)
-        });
-        battleChatDraft = "";
-        if (inp) inp.value = "";
-        await saveBattleRoomOnline(room);
-        renderBattleFloatingChat(false);
-        if (inp) inp.focus();
-      };
+      if (btnSend) {
+        btnSend.onmousedown = (e) => { e.preventDefault(); }; // mantém o foco no input ao clicar em Enviar!
+        btnSend.onclick = async () => {
+          const liveRoom = battleActiveRoomId ? battleRoomsCache[battleActiveRoomId] : null;
+          if (!liveRoom) return;
+          const isExp = liveRoom.status === "finished" && liveRoom.chatExpiresAt && Date.now() > liveRoom.chatExpiresAt;
+          if (isExp) return;
+          const currentInp = document.getElementById("inputBattleChatMsg");
+          const txt = ((currentInp ? currentInp.value : battleChatDraft) || "").trim();
+          if (!txt) return;
+          const curUserKey = getActiveUserKey();
+          const displayName = root.usuarios[curUserKey]?.apelido || curUserKey;
+          if (!Array.isArray(liveRoom.chat)) liveRoom.chat = [];
+          liveRoom.chat.push({
+            id: Date.now(),
+            authorKey: curUserKey,
+            author: displayName,
+            hora: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }),
+            texto: txt.slice(0, 240)
+          });
+          battleChatDraft = "";
+          if (currentInp) {
+            currentInp.value = "";
+            currentInp.focus();
+          }
+          renderBattleFloatingChat(false);
+          await saveBattleRoomOnline(liveRoom);
+          renderBattleFloatingChat(false);
+        };
+      }
     }
 
     function renderBatalhaOnlineView(ws, displayName) {
@@ -10633,6 +10762,8 @@ Retorne APENAS um JSON válido:
         mainContent.querySelectorAll("[data-del-bat-hist]").forEach(btn => {
           btn.onclick = () => {
             const id = btn.getAttribute("data-del-bat-hist");
+            const _batItem = (ws.batalhasHistorico || []).find(x => x.id === id);
+            if (!confirmExcluir(_batItem ? `a batalha "${_batItem.nomeSala || _batItem.titulo || id}"` : "esta batalha do histórico")) return;
             ws.batalhasHistorico = ws.batalhasHistorico.filter(h => h.id !== id);
             if (battleHistoricoAbertoId === id) battleHistoricoAbertoId = null;
             persistAll("Batalha removida do histórico");
@@ -10671,6 +10802,7 @@ Retorne APENAS um JSON válido:
         const bindAdminRoomControls = () => {
           const btnDel = document.getElementById("btnAdminExcluirSalaAtual");
           if (btnDel) btnDel.onclick = async () => {
+            if (!confirmExcluir(`a sala "${activeRoom.nome || activeRoom.id}"`)) return;
             await deleteBattleRoomOnline(activeRoom.id);
             battleActiveRoomId = null;
             battleSpectatorMode = false;
@@ -10745,6 +10877,7 @@ Retorne APENAS um JSON válido:
             btn.onclick = async () => {
               const pk = btn.getAttribute("data-kick-player");
               if (activeRoom.players && activeRoom.players[pk]) {
+                if (!confirmExcluir(`o participante "${activeRoom.players[pk].apelido || pk}" da sala`)) return;
                 delete activeRoom.players[pk];
                 await saveBattleRoomOnline(activeRoom);
                 renderAll();
@@ -10754,6 +10887,7 @@ Retorne APENAS um JSON válido:
 
           const btnEnc = document.getElementById("btnEncerrarSalaHost");
           if (btnEnc) btnEnc.onclick = async () => {
+            if (!confirmExcluir(`a sala "${activeRoom.nome || activeRoom.id}"`)) return;
             await deleteBattleRoomOnline(activeRoom.id);
             battleActiveRoomId = null;
             battleSpectatorMode = false;
@@ -11185,6 +11319,8 @@ Retorne APENAS um JSON válido:
       mainContent.querySelectorAll("[data-admin-del-room]").forEach(btn => {
         btn.onclick = async () => {
           const rid = btn.getAttribute("data-admin-del-room");
+          const _rmItem = battleRoomsCache[rid];
+          if (!confirmExcluir(_rmItem ? `a sala "${_rmItem.nome || rid}"` : "esta sala")) return;
           await deleteBattleRoomOnline(rid);
           renderAll();
         };
@@ -11427,9 +11563,12 @@ Retorne APENAS um JSON válido:
       }
 
       renderFloatingSupportWidget();
-      if (typeof renderBattleFloatingChat === 'function') renderBattleFloatingChat();
+      if (typeof renderBattleFloatingChat === 'function') renderBattleFloatingChat(false);
       renderFloatingTimerWidget();
       refreshIcons();
+      if (pendingBattleRoomLinkId && getActiveUserKey() && typeof tryConsumePendingBattleRoomLink === 'function') {
+        tryConsumePendingBattleRoomLink();
+      }
     }
 
     document.getElementById("btnTrocarConta").onclick = () => {
