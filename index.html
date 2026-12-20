@@ -3433,48 +3433,55 @@ function formatarAlternativa(alt) {
       return EDITAL_PMPE_COMPLETO[fallbackIdx % EDITAL_PMPE_COMPLETO.length];
     }
 
-    async function callGeminiAI(promptText, timeoutMs = 14000) {
+    async function callGeminiAI(promptText, timeoutMs = 35000) {
       const apiKey = (root.aiConfig && root.aiConfig.apiKey) ? root.aiConfig.apiKey.trim() : "";
       if (!apiKey) return null;
-      const candidateModels = [
-        "gemini-2.0-flash",
-        "gemini-2.5-flash-lite",
-        "gemini-2.0-flash-lite",
+      const preferredModel = (root.aiConfig && root.aiConfig.model) ? root.aiConfig.model : "gemini-2.5-flash";
+      const candidateModels = [...new Set([
+        preferredModel,
         "gemini-2.5-flash",
+        "gemini-2.0-flash",
         "gemini-flash-latest"
-      ];
+      ])];
       let res = null;
       let lastErrStatus = 0;
       for (const mName of candidateModels) {
         const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(mName)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-        const genCfg = { responseMimeType: "application/json" };
-        if (mName.includes("2.5")) {
-          genCfg.thinkingConfig = { thinkingBudget: 0 };
-        }
-        const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
-        const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
-        try {
-          res = await fetch(url, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            signal: ctrl ? ctrl.signal : undefined,
-            body: JSON.stringify({
-              contents: [{ parts: [{ text: promptText }] }],
-              generationConfig: genCfg
-            })
-          });
-          lastErrStatus = res.status;
-          if (res.ok) {
-            if (root.aiConfig) root.aiConfig.model = mName;
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+          const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+          try {
+            res = await fetch(url, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              signal: ctrl ? ctrl.signal : undefined,
+              body: JSON.stringify({
+                contents: [{ parts: [{ text: promptText }] }],
+                generationConfig: { responseMimeType: "application/json", temperature: 0.7 }
+              })
+            });
+            lastErrStatus = res.status;
             if (timer) clearTimeout(timer);
+            if (res.ok) {
+              if (root.aiConfig) root.aiConfig.model = mName;
+              break;
+            }
+            if ([429, 500, 502, 503, 504].includes(res.status) && attempt === 0) {
+              await new Promise(r => setTimeout(r, 1200));
+              continue;
+            }
             break;
+          } catch (netErr) {
+            if (timer) clearTimeout(timer);
+            lastErrStatus = 504;
+            if (attempt === 0) {
+              await new Promise(r => setTimeout(r, 1000));
+              continue;
+            }
           }
-          if (timer) clearTimeout(timer);
-          if (![400, 404, 429, 500, 502, 503, 504].includes(res.status)) break;
-        } catch (netErr) {
-          if (timer) clearTimeout(timer);
-          lastErrStatus = 504;
         }
+        if (res && res.ok) break;
+        if (res && ![404, 429, 500, 502, 503, 504].includes(res.status)) break;
       }
       if (!res || !res.ok) throw new Error(`Gemini API HTTP ${lastErrStatus || (res ? res.status : 0)}`);
       const data = await res.json();
@@ -10438,10 +10445,10 @@ Retorne APENAS um JSON válido com esta estrutura exata:
 
     async function generateBattleQuestionsAI(qtd, disciplinasSelecionadas, onProgress = null) {
       const discTxt = (!disciplinasSelecionadas || disciplinasSelecionadas.includes("ALL"))
-        ? "Língua Portuguesa, História de PE, Raciocínio Lógico, Informática, Direito Constitucional, Direitos Humanos e Legislação Extravagante"
+        ? "todas as disciplinas do edital PMPE (Língua Portuguesa, História de Pernambuco, Raciocínio Lógico, Informática, Direito Constitucional, Direitos Humanos e Legislação Extravagante)"
         : disciplinasSelecionadas.join(", ");
 
-      // Lotes paralelos para ser MUITO mais rápido (5Q = 1 lote, 15Q = 2 lotes simultâneos, 60Q = ondas de 3 lotes)
+      // Lotes equilibrados: 5Q = 1 lote, 15Q = 2 lotes paralelos (8 + 7), 60Q = ondas de 2 lotes de 10
       const batchSize = qtd <= 10 ? qtd : (qtd <= 20 ? 8 : 10);
       const batchCounts = [];
       let rem = qtd;
@@ -10454,28 +10461,39 @@ Retorne APENAS um JSON válido com esta estrutura exata:
       const collected = [];
       const totalBatches = batchCounts.length;
 
+      function isGoodQualityQuestion(q) {
+        if (!q || !q.enunciado || !Array.isArray(q.alternativas) || q.alternativas.length < 4) return false;
+        const en = String(q.enunciado).trim();
+        // Ignora questões antigas geradas mecanicamente do tipo '[Tema] Sobre "..."'
+        if (en.startsWith("[") && en.includes('Sobre "')) return false;
+        return en.length >= 25;
+      }
+
       function pickLocalFallbackQuestions(askCount, usedSet) {
         const pool = [];
-        const allEx = [
-          ...((typeof DEFAULT_EXERCICIOS_PADRAO !== "undefined" && Array.isArray(DEFAULT_EXERCICIOS_PADRAO)) ? DEFAULT_EXERCICIOS_PADRAO : []),
+        const allSources = [
+          ...((typeof DEFAULT_SIMULADOS !== "undefined" && Array.isArray(DEFAULT_SIMULADOS)) ? DEFAULT_SIMULADOS : []),
+          ...(Array.isArray(root.simuladosGlobais) ? root.simuladosGlobais : []),
           ...(Array.isArray(root.exerciciosGlobais) ? root.exerciciosGlobais : []),
-          ...((typeof DEFAULT_SIMULADOS !== "undefined" && Array.isArray(DEFAULT_SIMULADOS)) ? DEFAULT_SIMULADOS : [])
+          ...((typeof DEFAULT_EXERCICIOS_PADRAO !== "undefined" && Array.isArray(DEFAULT_EXERCICIOS_PADRAO)) ? DEFAULT_EXERCICIOS_PADRAO : [])
         ];
-        allEx.forEach(tbl => {
+        allSources.forEach(tbl => {
           if (!tbl || !Array.isArray(tbl.questoes)) return;
           tbl.questoes.forEach(q => {
+            if (!isGoodQualityQuestion(q)) return;
             const discQ = q.disciplina || tbl.disciplina || "PMPE AOCP";
             const matchDisc = !disciplinasSelecionadas || disciplinasSelecionadas.includes("ALL") || disciplinasSelecionadas.includes(discQ);
-            if (matchDisc && q.enunciado && !usedSet.has(q.enunciado)) {
+            if (matchDisc && !usedSet.has(q.enunciado)) {
               pool.push({ ...q, disciplina: discQ });
             }
           });
         });
         if (pool.length < askCount) {
-          allEx.forEach(tbl => {
+          allSources.forEach(tbl => {
             if (!tbl || !Array.isArray(tbl.questoes)) return;
             tbl.questoes.forEach(q => {
-              if (q.enunciado && !usedSet.has(q.enunciado)) {
+              if (!isGoodQualityQuestion(q)) return;
+              if (!usedSet.has(q.enunciado)) {
                 pool.push({ ...q, disciplina: q.disciplina || tbl.disciplina || "PMPE AOCP" });
               }
             });
@@ -10489,23 +10507,41 @@ Retorne APENAS um JSON válido com esta estrutura exata:
       }
 
       async function runSingleBatch(askCount, batchIdx) {
-        const prompt = `Banca Instituto AOCP (Soldado PMPE). Crie ${askCount} questões inéditas e objetivas (lote ${batchIdx + 1}/${totalBatches}) sobre: ${discTxt}.
-4 alternativas ("A) ...", "B) ...", "C) ...", "D) ..."), "correta" (0 a 3) variado e "explicacoesAlternativas" (4 frases curtas de 1 linha).
-JSON puro:
-{"questoes":[{"disciplina":"...","enunciado":"...","alternativas":["A) ...","B) ...","C) ...","D) ..."],"correta":0,"explicacoesAlternativas":["A) ...","B) ...","C) ...","D) ..."]}]}`;
+        const prompt = `Você é um professor e elaborador oficial da banca Instituto AOCP para o concurso de Soldado da Polícia Militar de Pernambuco (PMPE).
+Crie exatamente ${askCount} questões INÉDITAS, BEM REDIGIDAS, CLARAS E COMPREENSÍVEIS (lote ${batchIdx + 1} de ${totalBatches}) para uma BATALHA ONLINE cobrindo: ${discTxt}.
+
+REGRAS DE QUALIDADE OBRIGATÓRIAS:
+1. Cada enunciado deve ser claro, completo, contextualizado e 100% compreensível (como numa prova real do Instituto AOCP — nunca gere frases soltas, truncadas ou sem nexo).
+2. Cada questão deve ter exatamente 4 alternativas bem escritas e coerentes ("A) ...", "B) ...", "C) ...", "D) ..."), com apenas UMA alternativa inequivocamente correta.
+3. O campo "correta" deve ser o índice numérico (0=A, 1=B, 2=C, 3=D) bem variado entre as questões.
+4. O campo "explicacoesAlternativas" deve ter 4 explicações claras e didáticas justificando o erro das incorretas e o fundamento/artigo/regra da correta.
+
+Retorne APENAS um JSON válido neste formato:
+{
+  "questoes": [
+    {
+      "disciplina": "Nome da Disciplina",
+      "enunciado": "Enunciado completo, claro e bem redigido no padrão Instituto AOCP...",
+      "alternativas": ["A) ...", "B) ...", "C) ...", "D) ..."],
+      "correta": 1,
+      "explicacoesAlternativas": ["A) Incorreta: ...", "B) Correta: ...", "C) Incorreta: ...", "D) Incorreta: ..."]
+    }
+  ]
+}`;
         try {
-          const aiRes = await callGeminiAI(prompt, 13000);
+          const aiRes = await callGeminiAI(prompt, 35000);
           if (aiRes && Array.isArray(aiRes.questoes) && aiRes.questoes.length > 0) {
-            return aiRes.questoes.slice(0, askCount);
+            const valid = aiRes.questoes.filter(isGoodQualityQuestion);
+            if (valid.length > 0) return valid.slice(0, askCount);
           }
         } catch (err) {
-          console.warn(`Lote ${batchIdx + 1} usando banco PMPE instantâneo:`, err);
+          console.warn(`Lote ${batchIdx + 1} usando banco de simulados PMPE:`, err);
         }
         return null;
       }
 
       const usedEnunc = new Set();
-      const waveSize = 3;
+      const waveSize = 2; // 2 lotes simultâneos: rápido e sem sobrecarregar a API
       for (let start = 0; start < batchCounts.length; start += waveSize) {
         if (typeof onProgress === "function") {
           await onProgress(collected.length, qtd, Math.min(start + 1, totalBatches), totalBatches);
