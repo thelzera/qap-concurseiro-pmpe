@@ -1328,6 +1328,77 @@
       border-top: 1px solid #1e293b;
     }
 
+  
+    .battle-answers-summary {
+      background: #020617;
+      border: 1px solid #334155;
+      border-radius: 12px;
+      padding: 12px 14px;
+      margin-top: 12px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.82rem;
+      line-height: 1.8;
+    }
+    .battle-ans-line {
+      padding: 6px 0;
+      border-bottom: 1px dashed #1e293b;
+      word-break: break-word;
+    }
+    .battle-ans-line:last-child { border-bottom: none; }
+    .ans-ok { color: #10e0a0; font-weight: 800; }
+    .ans-err { color: #f87171; font-weight: 800; }
+    .ans-blank { color: #94a3b8; }
+    .battle-gen-box {
+      text-align: center;
+      padding: 32px 20px;
+      background: radial-gradient(circle at center, rgba(37, 99, 235, 0.22) 0%, #091122 75%);
+      border: 2px solid #3b82f6;
+      border-radius: 18px;
+      margin-bottom: 16px;
+    }
+    .battle-gen-timer {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 3.1rem;
+      font-weight: 900;
+      color: #60a5fa;
+      text-shadow: 0 0 22px rgba(59, 130, 246, 0.6);
+      margin: 8px 0;
+    }
+
+  
+    @keyframes battleChatNotifPulse {
+      0%, 100% {
+        transform: scale(1);
+        box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.75), 0 10px 26px rgba(245, 158, 11, 0.55);
+      }
+      50% {
+        transform: scale(1.05);
+        box-shadow: 0 0 0 10px rgba(239, 68, 68, 0), 0 12px 32px rgba(239, 68, 68, 0.75);
+      }
+    }
+    .battle-chat-fab.has-unread {
+      background: linear-gradient(135deg, #f59e0b 0%, #dc2626 100%) !important;
+      border-color: #fde047 !important;
+      color: #ffffff !important;
+      animation: battleChatNotifPulse 1.3s infinite ease-in-out;
+    }
+    .battle-chat-unread-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 22px;
+      height: 22px;
+      padding: 0 6px;
+      border-radius: 999px;
+      background: #ef4444;
+      color: #ffffff;
+      border: 2px solid #fef08a;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.72rem;
+      font-weight: 900;
+      margin-left: 4px;
+    }
+
   </style>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col selection:bg-amber-500 selection:text-slate-950">
@@ -5078,6 +5149,19 @@ Retorne APENAS um JSON válido no formato:
         }
       });
       if (gData) {
+        const delSimSet = new Set(Array.isArray(gData.deletedSimuladosIds) ? gData.deletedSimuladosIds : []);
+        const delExSet = new Set(Array.isArray(gData.deletedExerciciosIds) ? gData.deletedExerciciosIds : []);
+        if (delSimSet.size > 0) {
+          ws.simulados = (ws.simulados || []).filter(s => s && !delSimSet.has(s.id));
+          delSimSet.forEach(id => { if (ws.estados) delete ws.estados[id]; });
+          if (delSimSet.has(ws.abaAtivaId) && ws.simulados[0]) ws.abaAtivaId = ws.simulados[0].id;
+        }
+        if (delExSet.size > 0 && ws.cronograma) {
+          delExSet.forEach(id => {
+            if (ws.cronograma.bateriasQuestoes) delete ws.cronograma.bateriasQuestoes[id];
+            if (ws.cronograma.exerciciosProgresso) delete ws.cronograma.exerciciosProgresso[id];
+          });
+        }
         if (Array.isArray(gData.simuladosGlobais)) {
           gData.simuladosGlobais.forEach(gSim => {
             if (!gSim || !gSim.id) return;
@@ -5178,6 +5262,8 @@ Retorne APENAS um JSON válido no formato:
         leisPlanalto: JSON.parse(JSON.stringify(DEFAULT_LEIS_PLANALTO)),
         simuladosGlobais: [],
         exerciciosGlobais: [],
+        deletedSimuladosIds: [],
+        deletedExerciciosIds: [],
         mensagensSuporte: [],
         comentariosQuestoes: {},
         comentariosSimulados: {},
@@ -5208,6 +5294,8 @@ Retorne APENAS um JSON válido no formato:
       }
       if (!Array.isArray(data.simuladosGlobais)) data.simuladosGlobais = [];
       if (!Array.isArray(data.exerciciosGlobais)) data.exerciciosGlobais = [];
+      if (!Array.isArray(data.deletedSimuladosIds)) data.deletedSimuladosIds = [];
+      if (!Array.isArray(data.deletedExerciciosIds)) data.deletedExerciciosIds = [];
       if (!Array.isArray(data.mensagensSuporte)) data.mensagensSuporte = [];
       if (!data.comentariosQuestoes || typeof data.comentariosQuestoes !== "object") data.comentariosQuestoes = {};
       if (!data.comentariosSimulados || typeof data.comentariosSimulados !== "object") data.comentariosSimulados = {};
@@ -5282,8 +5370,16 @@ Retorne APENAS um JSON válido no formato:
           applyList(remotePayload.leisPlanalto);
           return Array.from(map.values());
         })(),
-        simuladosGlobais: mergeByIdArrays(localData.simuladosGlobais, remotePayload.simuladosGlobais, remoteNewer),
-        exerciciosGlobais: mergeByIdArrays(localData.exerciciosGlobais, remotePayload.exerciciosGlobais, remoteNewer),
+        deletedSimuladosIds: [...new Set([...(localData.deletedSimuladosIds || []), ...(remotePayload.deletedSimuladosIds || [])])],
+        deletedExerciciosIds: [...new Set([...(localData.deletedExerciciosIds || []), ...(remotePayload.deletedExerciciosIds || [])])],
+        simuladosGlobais: (() => {
+          const delSet = new Set([...(localData.deletedSimuladosIds || []), ...(remotePayload.deletedSimuladosIds || [])]);
+          return mergeByIdArrays(localData.simuladosGlobais, remotePayload.simuladosGlobais, remoteNewer).filter(s => s && s.id && !delSet.has(s.id));
+        })(),
+        exerciciosGlobais: (() => {
+          const delSet = new Set([...(localData.deletedExerciciosIds || []), ...(remotePayload.deletedExerciciosIds || [])]);
+          return mergeByIdArrays(localData.exerciciosGlobais, remotePayload.exerciciosGlobais, remoteNewer).filter(e => e && e.id && !delSet.has(e.id));
+        })(),
         mensagensSuporte: mergeByIdArrays(localData.mensagensSuporte, remotePayload.mensagensSuporte, remoteNewer),
         comentariosQuestoes: { ...(localData.comentariosQuestoes || {}), ...(remotePayload.comentariosQuestoes || {}) },
         comentariosSimulados: { ...(localData.comentariosSimulados || {}), ...(remotePayload.comentariosSimulados || {}) },
@@ -5610,6 +5706,20 @@ Retorne APENAS um JSON válido no formato:
     let battleChatDraft = "";
     let battleCurrentQIdx = 0;
     let battleHistoricoAbertoId = null;
+    let battleSpectatorMode = false;
+    let battleSoundEnabled = true;
+    let battleLastBeepSec = null;
+    let battleAudioCtx = null;
+    let battleLinkCopiedMsg = "";
+    let battleChatLastSeenId = 0;
+    let battleChatLastNotifiedId = 0;
+    let battleChatLastRoomId = null;
+    let pendingBattleRoomLinkId = (() => {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        return params.get("sala") || null;
+      } catch (_) { return null; }
+    })();
     let cloudSyncTimer = null;
     let supportModalOpen = false;
     let supportFeedbackMsg = "";
@@ -5703,7 +5813,10 @@ Retorne APENAS um JSON válido no formato:
         supportFeedbackMsg = "";
         supportFeedbackErr = "";
         renderFloatingSupportWidget();
-      if (typeof renderBattleFloatingChat === 'function') renderBattleFloatingChat();
+      if (typeof renderBattleFloatingChat === 'function') renderBattleFloatingChat(false);
+      if (pendingBattleRoomLinkId && typeof tryConsumePendingBattleRoomLink === 'function') {
+        tryConsumePendingBattleRoomLink();
+      }
       };
       document.body.appendChild(fab);
 
@@ -7527,7 +7640,8 @@ function renderFirstLoginGateView(ws, displayName) {
     function getAllExerciseTables(wsArg) {
       const ws = wsArg || getWorkspace();
       const padrao = Array.isArray(DEFAULT_EXERCICIOS_PADRAO) ? DEFAULT_EXERCICIOS_PADRAO : [];
-      const custom = (Array.isArray(root.exerciciosGlobais) ? root.exerciciosGlobais : []).map(g => ({
+      const delExSet = new Set(Array.isArray(root.deletedExerciciosIds) ? root.deletedExerciciosIds : []);
+      const custom = (Array.isArray(root.exerciciosGlobais) ? root.exerciciosGlobais : []).filter(g => g && !delExSet.has(g.id)).map(g => ({
         id: g.id,
         assunto: g.assunto || "Exercícios Extras (Admin)",
         disciplina: g.disciplina || (EDITAL_PMPE_COMPLETO.find(e => e.assunto === g.assunto)?.disciplina) || "Extra",
@@ -9223,6 +9337,8 @@ function renderFirstLoginGateView(ws, displayName) {
       mainContent.querySelectorAll("[data-del-global-sim]").forEach(btn => {
         btn.onclick = () => {
           const simId = btn.getAttribute("data-del-global-sim");
+          if (!Array.isArray(root.deletedSimuladosIds)) root.deletedSimuladosIds = [];
+          if (!root.deletedSimuladosIds.includes(simId)) root.deletedSimuladosIds.push(simId);
           root.simuladosGlobais = (root.simuladosGlobais || []).filter(s => s.id !== simId);
           Object.keys(root.usuarios || {}).forEach(uk => {
             const uWs = root.usuarios[uk]?.workspace;
@@ -9233,6 +9349,8 @@ function renderFirstLoginGateView(ws, displayName) {
             }
           });
           persistAll("Simulado publicado removido");
+          clearTimeout(cloudSyncTimer);
+          flushCloudPushQueue("Simulado removido na nuvem", true);
           renderAll();
         };
       });
@@ -9240,14 +9358,21 @@ function renderFirstLoginGateView(ws, displayName) {
       mainContent.querySelectorAll("[data-del-global-ex]").forEach(btn => {
         btn.onclick = () => {
           const exId = btn.getAttribute("data-del-global-ex");
+          if (!Array.isArray(root.deletedExerciciosIds)) root.deletedExerciciosIds = [];
+          if (!root.deletedExerciciosIds.includes(exId)) root.deletedExerciciosIds.push(exId);
           root.exerciciosGlobais = (root.exerciciosGlobais || []).filter(b => b.id !== exId);
           Object.keys(root.usuarios || {}).forEach(uk => {
             const uWs = root.usuarios[uk]?.workspace;
             if (uWs?.cronograma?.bateriasQuestoes) {
               delete uWs.cronograma.bateriasQuestoes[exId];
             }
+            if (uWs?.cronograma?.exerciciosProgresso) {
+              delete uWs.cronograma.exerciciosProgresso[exId];
+            }
           });
           persistAll("Exercício publicado removido");
+          clearTimeout(cloudSyncTimer);
+          flushCloudPushQueue("Exercício removido na nuvem", true);
           renderAll();
         };
       });
@@ -9784,7 +9909,8 @@ Retorne APENAS um JSON válido com esta estrutura exata:
 
 
     // =========================================================================
-    // MÓDULO BATALHA ONLINE (FIREBASE REALTIME + IA + APOSTAS + CHAT FLUTUANTE)
+    // MÓDULO BATALHA ONLINE v2 (CHAT SEM FECHAR + CRONÔMETRO IA + BIP 20s +
+    // RESUMO COMPACTO + LINK DIRETO + PODERES MESTRE/ADMIN)
     // =========================================================================
     const BATTLE_LOCAL_FALLBACK_KEY = "pmpe_battle_rooms_fallback_v1";
 
@@ -9793,6 +9919,114 @@ Retorne APENAS um JSON válido com esta estrutura exata:
       return roomId
         ? `${base}/batalhas_online/${encodeURIComponent(roomId)}.json`
         : `${base}/batalhas_online.json`;
+    }
+
+    function unlockBattleAudio() {
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        if (!battleAudioCtx) battleAudioCtx = new AudioCtx();
+        if (battleAudioCtx.state === "suspended") battleAudioCtx.resume();
+      } catch (_) {}
+    }
+
+    function playBattleBeep(freq = 880, durationMs = 120, volume = 0.16) {
+      if (!battleSoundEnabled) return;
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        if (!battleAudioCtx) battleAudioCtx = new AudioCtx();
+        if (battleAudioCtx.state === "suspended") battleAudioCtx.resume();
+        const osc = battleAudioCtx.createOscillator();
+        const gain = battleAudioCtx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, battleAudioCtx.currentTime);
+        gain.gain.setValueAtTime(volume, battleAudioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, battleAudioCtx.currentTime + durationMs / 1000);
+        osc.connect(gain);
+        gain.connect(battleAudioCtx.destination);
+        osc.start();
+        osc.stop(battleAudioCtx.currentTime + durationMs / 1000);
+      } catch (_) {}
+    }
+
+    function getBattleRoomDirectLink(roomId) {
+      try {
+        const u = new URL(window.location.href);
+        u.searchParams.set("sala", roomId);
+        return u.toString();
+      } catch (_) {
+        return `${window.location.origin}${window.location.pathname}?sala=${encodeURIComponent(roomId)}`;
+      }
+    }
+
+    async function copyBattleRoomLink(roomId) {
+      const link = getBattleRoomDirectLink(roomId);
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(link);
+          battleLinkCopiedMsg = "✅ Link direto da sala copiado! Envie no WhatsApp ou grupo.";
+        } else {
+          window.prompt("Copie o link direto da sala:", link);
+          battleLinkCopiedMsg = "✅ Link pronto para compartilhar!";
+        }
+      } catch (_) {
+        window.prompt("Copie o link direto da sala:", link);
+        battleLinkCopiedMsg = "✅ Link pronto para compartilhar!";
+      }
+      renderAll();
+      setTimeout(() => {
+        battleLinkCopiedMsg = "";
+        const el = document.getElementById("battleLinkCopiedToast");
+        if (el) el.remove();
+      }, 4500);
+    }
+
+    function buildCompactAnswersSummaryData(questoes, playersObj) {
+      const letters = ["a", "b", "c", "d", "e"];
+      return Object.values(playersObj || {}).map(p => {
+        const resps = p.respostas || {};
+        let acertos = 0;
+        let erros = 0;
+        let emBranco = 0;
+        const itens = (questoes || []).map(q => {
+          const m = resps[q.numero];
+          if (m === undefined || m === null) {
+            emBranco++;
+            return { n: q.numero, letra: "-", status: "blank", correta: letters[q.correta] || "?" };
+          }
+          const ok = (m === q.correta);
+          if (ok) acertos++; else erros++;
+          return { n: q.numero, letra: letters[m] || "?", status: ok ? "ok" : "err", correta: letters[q.correta] || "?" };
+        });
+        return { key: p.key, apelido: p.apelido, acertos, erros, emBranco, itens };
+      });
+    }
+
+    function renderCompactAnswersSummaryHtml(respostasTodos, titulo = "📋 Erros e Acertos de Todos os Participantes") {
+      if (!Array.isArray(respostasTodos) || respostasTodos.length === 0) return "";
+      return `
+        <div class="battle-answers-summary">
+          <div style="font-family:'Inter',sans-serif; font-weight:800; color:#fbbf24; margin-bottom:6px; font-size:0.9rem;">
+            ${titulo}
+          </div>
+          <div class="sub" style="font-family:'Inter',sans-serif; margin-bottom:8px;">
+            Legenda: <span class="ans-ok">verde = acerto</span> • <span class="ans-err">vermelho = erro</span> • <span class="ans-blank">traço (-) = em branco</span>
+          </div>
+          ${respostasTodos.map(p => {
+            const seqHtml = (p.itens || []).map(it => {
+              if (it.status === "ok") return `<span class="ans-ok" title="Questão ${it.n}: Acertou (${it.letra.toUpperCase()})">${it.n}${it.letra}✓</span>`;
+              if (it.status === "err") return `<span class="ans-err" title="Questão ${it.n}: Errou (Marcou ${it.letra.toUpperCase()} | Correta: ${it.correta.toUpperCase()})">${it.n}${it.letra}✗</span>`;
+              return `<span class="ans-blank" title="Questão ${it.n}: Em branco (Correta: ${it.correta.toUpperCase()})">${it.n}-</span>`;
+            }).join(", ");
+            return `
+              <div class="battle-ans-line">
+                <strong style="color:#ffffff;">${p.apelido}</strong> <span style="color:#94a3b8;">(${p.acertos}✓/${p.erros}✗)</span> — ${seqHtml}
+              </div>
+            `;
+          }).join("")}
+        </div>
+      `;
     }
 
     async function fetchBattleRoomsOnline() {
@@ -9845,21 +10079,95 @@ Retorne APENAS um JSON válido com esta estrutura exata:
       } catch (_) {}
     }
 
+    async function tryConsumePendingBattleRoomLink() {
+      if (!pendingBattleRoomLinkId) return;
+      const userKey = getActiveUserKey();
+      if (!userKey) return;
+      const ws = getWorkspace();
+      if (!ws) return;
+      const rid = pendingBattleRoomLinkId;
+      pendingBattleRoomLinkId = null;
+      try {
+        const u = new URL(window.location.href);
+        u.searchParams.delete("sala");
+        window.history.replaceState({}, document.title, u.toString());
+      } catch (_) {}
+
+      await fetchBattleRoomsOnline();
+      const r = battleRoomsCache[rid];
+      secaoPrincipal = "BATALHA_ONLINE";
+      if (!r) {
+        battleErrorMsg = "A sala do link não foi encontrada ou já foi excluída.";
+        renderAll();
+        return;
+      }
+      const displayName = root.usuarios[userKey]?.apelido || userKey;
+      const isAdminOrMaster = isCurrentAdmin();
+
+      if (r.players && r.players[userKey]) {
+        battleActiveRoomId = rid;
+        battleSpectatorMode = false;
+        battleChatMinimized = false;
+        renderAll();
+        return;
+      }
+      if (r.status === "waiting") {
+        const myPerf = computeUserPerformance(ws);
+        const myCoins = getAvailableCoins(ws, myPerf.totalXP);
+        const pCount = Object.keys(r.players || {}).length;
+        if (pCount >= (r.maxPlayers || 4)) {
+          if (isAdminOrMaster) {
+            battleActiveRoomId = rid;
+            battleSpectatorMode = true;
+          } else {
+            battleErrorMsg = "A sala do link já está lotada.";
+          }
+        } else if ((Number(r.aposta) || 0) > myCoins) {
+          battleErrorMsg = `Esta sala exige aposta de ${r.aposta} pts, mas você tem ${myCoins} pts.`;
+        } else {
+          if (!r.players) r.players = {};
+          r.players[userKey] = { key: userKey, apelido: displayName, joinedAt: Date.now(), respostas: {}, finished: false };
+          await saveBattleRoomOnline(r);
+          battleActiveRoomId = rid;
+          battleSpectatorMode = false;
+          battleChatMinimized = false;
+        }
+      } else if (isAdminOrMaster) {
+        battleActiveRoomId = rid;
+        battleSpectatorMode = true;
+        battleChatMinimized = false;
+      } else {
+        battleErrorMsg = "A batalha desta sala já começou ou foi encerrada.";
+      }
+      renderAll();
+    }
+
     function ensureBattleTimersRunning() {
       if (!battlePollTimer) {
         battlePollTimer = setInterval(async () => {
           if (secaoPrincipal === "BATALHA_ONLINE" || battleActiveRoomId) {
+            const prevStatus = battleActiveRoomId && battleRoomsCache[battleActiveRoomId] ? battleRoomsCache[battleActiveRoomId].status : null;
             await fetchBattleRoomsOnline();
             const room = battleActiveRoomId ? battleRoomsCache[battleActiveRoomId] : null;
             if (room) {
               await checkBattleRoomStateTransitions(room);
             }
+            const newStatus = room ? room.status : null;
             if (secaoPrincipal === "BATALHA_ONLINE") {
               const activeEl = document.activeElement;
-              const isTyping = activeEl && (activeEl.tagName === "INPUT" || activeEl.tagName === "TEXTAREA" || activeEl.tagName === "SELECT");
-              if (!isTyping) renderBatalhaOnlineView(getWorkspace(), root.usuarios[getActiveUserKey()]?.apelido || "Candidato");
+              const isTypingChat = activeEl && activeEl.id === "inputBattleChatMsg";
+              const isTypingForm = activeEl && (activeEl.tagName === "INPUT" || activeEl.tagName === "TEXTAREA" || activeEl.tagName === "SELECT");
+              // Se mudou o status da sala (ex: waiting -> generating -> prep -> running -> finished), re-renderiza mesmo se estava no chat
+              if (!isTypingForm || (isTypingChat && prevStatus !== newStatus)) {
+                renderBatalhaOnlineView(getWorkspace(), root.usuarios[getActiveUserKey()]?.apelido || "Candidato");
+                if (isTypingChat) {
+                  const inpAgain = document.getElementById("inputBattleChatMsg");
+                  if (inpAgain) inpAgain.focus();
+                }
+              }
             }
-            renderBattleFloatingChat();
+            // Atualiza o chat SEM destruir o input!
+            renderBattleFloatingChat(false);
           }
         }, 3000);
       }
@@ -9868,10 +10176,23 @@ Retorne APENAS um JSON válido com esta estrutura exata:
           const room = battleActiveRoomId ? battleRoomsCache[battleActiveRoomId] : null;
           if (!room) return;
           const now = Date.now();
-          if (room.status === "prep" && room.prepEndAt) {
+          if (room.status === "generating" && room.generatingStartedAt) {
+            const elapsedGen = Math.max(0, Math.floor((now - room.generatingStartedAt) / 1000));
+            const elGen = document.getElementById("battleGenTimerDisplay");
+            if (elGen) elGen.textContent = formatDuration(elapsedGen);
+          } else if (room.status === "prep" && room.prepEndAt) {
             const rem = Math.max(0, Math.ceil((room.prepEndAt - now) / 1000));
             const el = document.getElementById("battlePrepSecondsDisplay");
             if (el) el.textContent = `${rem}s`;
+            if (rem !== battleLastBeepSec) {
+              battleLastBeepSec = rem;
+              if (rem > 3 && rem <= 20) playBattleBeep(660, 90, 0.11);
+              else if (rem >= 1 && rem <= 3) playBattleBeep(980, 150, 0.2);
+              else if (rem === 0) {
+                playBattleBeep(1320, 260, 0.25);
+                setTimeout(() => playBattleBeep(1560, 220, 0.22), 180);
+              }
+            }
             if (rem <= 0) {
               checkBattleRoomStateTransitions(room).then(() => {
                 if (secaoPrincipal === "BATALHA_ONLINE") renderAll();
@@ -9889,7 +10210,7 @@ Retorne APENAS um JSON válido com esta estrutura exata:
               checkBattleRoomStateTransitions(room).then(() => {
                 if (secaoPrincipal === "BATALHA_ONLINE") renderAll();
               });
-            } else if (expectedQIdx > battleCurrentQIdx && expectedQIdx < totalQ) {
+            } else if (!battleSpectatorMode && expectedQIdx > battleCurrentQIdx && expectedQIdx < totalQ) {
               battleCurrentQIdx = expectedQIdx;
               if (secaoPrincipal === "BATALHA_ONLINE") renderAll();
             }
@@ -9913,6 +10234,7 @@ Retorne APENAS um JSON válido com esta estrutura exata:
         room.status = "running";
         room.battleStartAt = now;
         battleCurrentQIdx = 0;
+        battleLastBeepSec = null;
         await saveBattleRoomOnline(room);
       } else if (room.status === "running" && room.battleStartAt) {
         const totalQ = (room.questoes || []).length;
@@ -9922,8 +10244,7 @@ Retorne APENAS um JSON válido com esta estrutura exata:
         if (allFinished || (now - room.battleStartAt) >= totalSec * 1000) {
           room.status = "finished";
           room.finishedAt = now;
-          room.chatExpiresAt = now + (5 * 60 * 1000); // 5 minutos após o término
-          // Calcular placar final
+          room.chatExpiresAt = now + (5 * 60 * 1000);
           const board = Object.values(room.players || {}).map(p => {
             const sc = computeScore(room.questoes || [], p.respostas || {});
             return {
@@ -9940,13 +10261,14 @@ Retorne APENAS um JSON válido com esta estrutura exata:
             return a.tempoMs - b.tempoMs;
           });
           room.placarFinal = board;
+          room.respostasTodos = buildCompactAnswersSummaryData(room.questoes || [], room.players || {});
           room.winnerKey = board[0] ? board[0].key : null;
           room.poteTotal = (Number(room.aposta) || 0) * board.length;
           await saveBattleRoomOnline(room);
         }
       }
 
-      // Se a sala finalizou e o usuário participou, salvar no histórico e liquidar aposta 1 única vez
+      // Salva no histórico e liquida aposta apenas para quem jogou (não para espectador)
       if (room.status === "finished" && room.players && room.players[userKey] && ws) {
         if (!Array.isArray(ws.batalhasHistorico)) ws.batalhasHistorico = [];
         const alreadySaved = ws.batalhasHistorico.some(h => h.roomId === room.id);
@@ -9959,7 +10281,7 @@ Retorne APENAS um JSON válido com esta estrutura exata:
           let deltaPts = 0;
           if (apostaVal > 0 && Object.keys(room.players).length >= 2) {
             if (isWinner) {
-              deltaPts = pote - apostaVal; // lucro líquido (além de recuperar a própria aposta)
+              deltaPts = pote - apostaVal;
               ws.xpBonus = Number(ws.xpBonus || 0) + deltaPts + (mySc.acertos * 8);
             } else {
               deltaPts = -apostaVal;
@@ -9985,6 +10307,7 @@ Retorne APENAS um JSON válido com esta estrutura exata:
             deltaPts,
             venceu: isWinner,
             placarFinal: room.placarFinal || [],
+            respostasTodos: room.respostasTodos || buildCompactAnswersSummaryData(room.questoes || [], room.players || {}),
             resumoQuestoes: (room.questoes || []).map(q => ({
               numero: q.numero,
               disciplina: q.disciplina,
@@ -10001,14 +10324,27 @@ Retorne APENAS um JSON válido com esta estrutura exata:
       }
     }
 
-    async function generateBattleQuestionsAI(qtd, disciplinasSelecionadas) {
+    async function generateBattleQuestionsAI(qtd, disciplinasSelecionadas, onProgress = null) {
       const discTxt = (!disciplinasSelecionadas || disciplinasSelecionadas.includes("ALL"))
         ? "todas as disciplinas do edital PMPE (Língua Portuguesa, História de Pernambuco, Raciocínio Lógico, Informática, Direito Constitucional, Direitos Humanos e Legislação Extravagante)"
         : disciplinasSelecionadas.join(", ");
 
-      const prompt = `Você é um elaborador oficial da banca Instituto AOCP para o concurso de Soldado da Polícia Militar de Pernambuco (PMPE).
-Crie exatamente ${qtd} questões INÉDITAS, gabaritadas e detalhadamente comentadas para uma BATALHA ONLINE cobrindo: ${discTxt}.
-Cada questão deve ter 4 alternativas ("A) ...", "B) ...", "C) ...", "D) ..."), campo "correta" (0=A, 1=B, 2=C, 3=D) bem variado e "explicacoesAlternativas" com 4 itens explicando cada alternativa.
+      const batchSize = 10;
+      const totalBatches = Math.ceil(qtd / batchSize);
+      const collected = [];
+
+      for (let b = 0; b < totalBatches; b++) {
+        const remaining = qtd - collected.length;
+        const askCount = Math.min(batchSize, remaining);
+        const avoidList = collected.slice(-20).map(q => q.enunciado);
+        if (typeof onProgress === "function") {
+          await onProgress(collected.length, qtd, b + 1, totalBatches);
+        }
+
+        const prompt = `Você é um elaborador oficial da banca Instituto AOCP para o concurso de Soldado da Polícia Militar de Pernambuco (PMPE).
+Crie exatamente ${askCount} questões INÉDITAS (lote ${b + 1} de ${totalBatches}), gabaritadas e comentadas para uma BATALHA ONLINE cobrindo: ${discTxt}.
+NÃO repita nenhuma questão parecida com estas já geradas: ${JSON.stringify(avoidList)}.
+Cada questão deve ter 4 alternativas ("A) ...", "B) ...", "C) ...", "D) ..."), campo "correta" (0=A, 1=B, 2=C, 3=D) bem variado e "explicacoesAlternativas" com 4 itens curtos e objetivos explicando o erro/acerto de cada letra.
 Retorne APENAS um JSON válido:
 {
   "questoes": [
@@ -10021,38 +10357,110 @@ Retorne APENAS um JSON válido:
     }
   ]
 }`;
-      const aiRes = await callGeminiAI(prompt);
-      if (aiRes && Array.isArray(aiRes.questoes) && aiRes.questoes.length > 0) {
-        return aiRes.questoes.slice(0, qtd).map((q, i) => ({
-          numero: i + 1,
-          disciplina: q.disciplina || "PMPE AOCP",
-          enunciado: q.enunciado,
-          alternativas: q.alternativas,
-          correta: Number(q.correta) || 0,
-          explicacoesAlternativas: q.explicacoesAlternativas || []
-        }));
+        const aiRes = await callGeminiAI(prompt);
+        if (!aiRes || !Array.isArray(aiRes.questoes) || aiRes.questoes.length === 0) {
+          throw new Error(`A IA falhou no lote ${b + 1}/${totalBatches}. Verifique a chave Gemini em Painel Mestre → Motor IA.`);
+        }
+        aiRes.questoes.slice(0, askCount).forEach(q => {
+          collected.push({
+            numero: collected.length + 1,
+            disciplina: q.disciplina || "PMPE AOCP",
+            enunciado: q.enunciado,
+            alternativas: q.alternativas,
+            correta: Number(q.correta) || 0,
+            explicacoesAlternativas: q.explicacoesAlternativas || []
+          });
+        });
       }
-      throw new Error("A IA não retornou questões válidas. Verifique a chave Gemini em Painel Mestre → Motor IA.");
+
+      if (typeof onProgress === "function") {
+        await onProgress(collected.length, qtd, totalBatches, totalBatches);
+      }
+      return collected;
     }
 
-    function renderBattleFloatingChat() {
-      const old = document.getElementById("battleFloatingChatRoot");
-      if (old) old.remove();
-
+    function renderBattleFloatingChat(forceRebuild = false) {
       const userKey = getActiveUserKey();
       const room = battleActiveRoomId ? battleRoomsCache[battleActiveRoomId] : null;
-      if (!userKey || !room) return;
+      const existingRoot = document.getElementById("battleFloatingChatRoot");
+
+      if (!userKey || !room) {
+        if (existingRoot) existingRoot.remove();
+        return;
+      }
 
       const now = Date.now();
       const chatExpired = room.status === "finished" && room.chatExpiresAt && now > room.chatExpiresAt;
       const remChatSec = (room.status === "finished" && room.chatExpiresAt)
         ? Math.max(0, Math.ceil((room.chatExpiresAt - now) / 1000))
         : null;
+      const msgs = Array.isArray(room.chat) ? room.chat.slice(-50) : [];
+      const latestMsg = msgs.length ? msgs[msgs.length - 1] : null;
+      const latestMsgId = latestMsg ? Number(latestMsg.id || 0) : 0;
+      const msgsSig = `${msgs.length}_${latestMsgId}`;
+
+      if (battleChatLastRoomId !== room.id) {
+        battleChatLastRoomId = room.id;
+        battleChatLastSeenId = latestMsgId;
+        battleChatLastNotifiedId = latestMsgId;
+      }
+
+      if (!battleChatMinimized && !battleChatBlocked) {
+        battleChatLastSeenId = Math.max(battleChatLastSeenId, latestMsgId);
+        battleChatLastNotifiedId = Math.max(battleChatLastNotifiedId, latestMsgId);
+      }
+
+      const unreadMsgs = battleChatMinimized && !battleChatBlocked
+        ? msgs.filter(m => Number(m.id || 0) > battleChatLastSeenId && m.authorKey !== userKey)
+        : [];
+      const unreadCount = unreadMsgs.length;
+
+      if (unreadCount > 0 && latestMsgId > battleChatLastNotifiedId) {
+        battleChatLastNotifiedId = latestMsgId;
+        playBattleBeep(1046, 95, 0.14);
+        setTimeout(() => playBattleBeep(1318, 110, 0.12), 110);
+      }
+
+      // ATUALIZAÇÃO INCREMENTAL (NÃO DESTRÓI O INPUT ENQUANTO O USUÁRIO ESTÁ DIGITANDO!)
+      if (!forceRebuild && !battleChatBlocked && !battleChatMinimized && existingRoot && existingRoot.dataset.mode === "open" && existingRoot.dataset.roomId === room.id) {
+        const scrollEl = document.getElementById("battleChatMsgsScroll");
+        if (scrollEl && scrollEl.dataset.sig !== msgsSig) {
+          scrollEl.dataset.sig = msgsSig;
+          scrollEl.innerHTML = msgs.length === 0
+            ? `<div class="sub" style="text-align:center; margin-top:30px;">Nenhuma mensagem ainda. Mande um QAP!</div>`
+            : msgs.map(m => `
+              <div class="battle-chat-msg ${m.authorKey === userKey ? "mine" : ""}">
+                <div style="display:flex; justify-content:space-between; font-size:0.7rem; color:#93c5fd; margin-bottom:2px;">
+                  <strong>${m.author}</strong>
+                  <span>${m.hora || ""}</span>
+                </div>
+                <div>${m.texto}</div>
+              </div>
+            `).join("");
+          scrollEl.scrollTop = scrollEl.scrollHeight;
+        }
+        const timerEl = document.getElementById("battleChatExpireTimer");
+        if (timerEl) {
+          timerEl.style.color = chatExpired ? "#fca5a5" : "#93c5fd";
+          timerEl.textContent = remChatSec !== null
+            ? (remChatSec > 0 ? `Chat ativo: ${formatDuration(remChatSec)}` : "Chat encerrado (5 min pós-batalha)")
+            : "Chat ao vivo liberado";
+        }
+        const inp = document.getElementById("inputBattleChatMsg");
+        const btnSend = document.getElementById("btnSendBattleChat");
+        if (inp) inp.disabled = chatExpired;
+        if (btnSend) btnSend.disabled = chatExpired;
+        return;
+      }
+
+      if (existingRoot) existingRoot.remove();
 
       const wrap = document.createElement("div");
       wrap.id = "battleFloatingChatRoot";
+      wrap.dataset.roomId = room.id;
 
       if (battleChatBlocked) {
+        wrap.dataset.mode = "blocked";
         wrap.innerHTML = `
           <button type="button" class="battle-chat-fab" id="btnUnblockBattleChat" style="background:#334155; border-color:#64748b;">
             🔇 Chat Bloqueado (Desbloquear)
@@ -10061,27 +10469,32 @@ Retorne APENAS um JSON válido:
         document.body.appendChild(wrap);
         document.getElementById("btnUnblockBattleChat").onclick = () => {
           battleChatBlocked = false;
-          renderBattleFloatingChat();
+          renderBattleFloatingChat(true);
         };
         return;
       }
 
       if (battleChatMinimized) {
-        const countMsgs = (room.chat || []).length;
+        wrap.dataset.mode = "min";
+        const lastUnread = unreadCount > 0 ? unreadMsgs[unreadMsgs.length - 1] : null;
+        const previewTxt = lastUnread ? `${lastUnread.author}: ${String(lastUnread.texto || "").slice(0, 22)}${String(lastUnread.texto || "").length > 22 ? "..." : ""}` : "";
         wrap.innerHTML = `
-          <button type="button" class="battle-chat-fab" id="btnRestoreBattleChat">
-            💬 Chat da Sala (${countMsgs})
+          <button type="button" class="battle-chat-fab ${unreadCount > 0 ? "has-unread" : ""}" id="btnRestoreBattleChat" title="${previewTxt ? `Nova mensagem — ${previewTxt}` : "Abrir chat da sala"}">
+            ${unreadCount > 0 ? "🔔" : "💬"} ${unreadCount > 0 ? `Nova mensagem` : `Chat da Sala (${msgs.length})`}
+            ${unreadCount > 0 ? `<span class="battle-chat-unread-badge">+${unreadCount}</span>` : ""}
           </button>
         `;
         document.body.appendChild(wrap);
         document.getElementById("btnRestoreBattleChat").onclick = () => {
           battleChatMinimized = false;
-          renderBattleFloatingChat();
+          battleChatLastSeenId = Math.max(battleChatLastSeenId, latestMsgId);
+          battleChatLastNotifiedId = Math.max(battleChatLastNotifiedId, latestMsgId);
+          renderBattleFloatingChat(true);
         };
         return;
       }
 
-      const msgs = Array.isArray(room.chat) ? room.chat.slice(-40) : [];
+      wrap.dataset.mode = "open";
       wrap.innerHTML = `
         <div class="battle-chat-box">
           <div class="battle-chat-header">
@@ -10092,11 +10505,12 @@ Retorne APENAS um JSON válido:
               </div>
             </div>
             <div style="display:flex; gap:4px;">
+              ${isCurrentAdmin() ? `<button type="button" id="btnClearBattleChatAdmin" title="Limpar chat (Admin/Mestre)" style="padding:4px 7px; font-size:0.72rem;">🧹</button>` : ""}
               <button type="button" id="btnMinBattleChat" title="Minimizar chat" style="padding:4px 8px; font-size:0.75rem;">—</button>
               <button type="button" id="btnBlockBattleChat" title="Bloquear/Silenciar chat" class="danger" style="padding:4px 8px; font-size:0.75rem;">🔇</button>
             </div>
           </div>
-          <div class="battle-chat-msgs" id="battleChatMsgsScroll">
+          <div class="battle-chat-msgs" id="battleChatMsgsScroll" data-sig="${msgsSig}">
             ${msgs.length === 0 ? `<div class="sub" style="text-align:center; margin-top:30px;">Nenhuma mensagem ainda. Mande um QAP!</div>` : msgs.map(m => `
               <div class="battle-chat-msg ${m.authorKey === userKey ? "mine" : ""}">
                 <div style="display:flex; justify-content:space-between; font-size:0.7rem; color:#93c5fd; margin-bottom:2px;">
@@ -10118,19 +10532,30 @@ Retorne APENAS um JSON válido:
       const scrollEl = document.getElementById("battleChatMsgsScroll");
       if (scrollEl) scrollEl.scrollTop = scrollEl.scrollHeight;
 
+      const btnClearAdm = document.getElementById("btnClearBattleChatAdmin");
+      if (btnClearAdm) {
+        btnClearAdm.onclick = async () => {
+          room.chat = [{ id: Date.now(), authorKey: "system", author: "COMANDO", hora: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }), texto: "Chat limpo pelo Mestre/Admin." }];
+          await saveBattleRoomOnline(room);
+          renderBattleFloatingChat(false);
+        };
+      }
       document.getElementById("btnMinBattleChat").onclick = () => {
         battleChatMinimized = true;
-        renderBattleFloatingChat();
+        renderBattleFloatingChat(true);
       };
       document.getElementById("btnBlockBattleChat").onclick = () => {
         battleChatBlocked = true;
-        renderBattleFloatingChat();
+        renderBattleFloatingChat(true);
       };
       const inp = document.getElementById("inputBattleChatMsg");
       if (inp) {
         inp.oninput = (e) => { battleChatDraft = e.target.value; };
         inp.onkeydown = (e) => {
-          if (e.key === "Enter") document.getElementById("btnSendBattleChat").click();
+          if (e.key === "Enter") {
+            e.preventDefault();
+            document.getElementById("btnSendBattleChat").click();
+          }
         };
       }
       document.getElementById("btnSendBattleChat").onclick = async () => {
@@ -10147,8 +10572,10 @@ Retorne APENAS um JSON válido:
           texto: txt.slice(0, 240)
         });
         battleChatDraft = "";
+        if (inp) inp.value = "";
         await saveBattleRoomOnline(room);
-        renderBattleFloatingChat();
+        renderBattleFloatingChat(false);
+        if (inp) inp.focus();
       };
     }
 
@@ -10156,6 +10583,7 @@ Retorne APENAS um JSON válido:
       ensureBattleTimersRunning();
       const mainContent = document.getElementById("mainContent");
       const userKey = getActiveUserKey();
+      const isAdminOrMaster = isCurrentAdmin();
       if (!Array.isArray(ws.batalhasHistorico)) ws.batalhasHistorico = [];
 
       const myPerf = computeUserPerformance(ws);
@@ -10163,14 +10591,13 @@ Retorne APENAS um JSON válido:
       const allDisciplinas = [...new Set(EDITAL_PMPE_COMPLETO.map(e => e.disciplina))];
       const activeRoom = battleActiveRoomId ? battleRoomsCache[battleActiveRoomId] : null;
 
-      // Helper: histórico da aba Batalha Online
       const buildBattleHistoryHtml = () => {
         const hist = ws.batalhasHistorico.slice().reverse();
         const itemAberto = battleHistoricoAbertoId ? ws.batalhasHistorico.find(h => h.id === battleHistoricoAbertoId) : null;
         return `
           <div class="panel" style="margin-top:16px;">
             <strong class="text-white text-base">🗂️ Histórico de Batalhas Online (${hist.length})</strong>
-            <div class="sub">Fica salvo o placar, aposta e o resumo completo com apenas as questões e o gabarito comentado para rever depois.</div>
+            <div class="sub">Fica salvo o placar, aposta, erros/acertos de todos os participantes e o gabarito comentado completo.</div>
             ${hist.length === 0 ? `<div class="sub" style="margin-top:8px;">Nenhuma batalha finalizada ainda. Crie ou entre em uma sala acima!</div>` : hist.map(h => `
               <div class="history-card">
                 <div>
@@ -10178,17 +10605,20 @@ Retorne APENAS um JSON válido:
                   <div class="sub">${h.dataHora} • <strong style="color:#10e0a0;">${h.acertos}/${h.total} acertos</strong> ${h.aposta > 0 ? `• Aposta: ${h.aposta} pts (${h.deltaPts >= 0 ? `+${h.deltaPts} pts ganhos` : `${h.deltaPts} pts`})` : "• Rodada Grátis"}</div>
                 </div>
                 <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                  <button type="button" class="warn" data-ver-bat-hist="${h.id}">📋 Ver Gabarito Comentado</button>
+                  <button type="button" class="warn" data-ver-bat-hist="${h.id}">📋 Ver Gabarito / Respostas</button>
                   <button type="button" class="danger" data-del-bat-hist="${h.id}">Excluir</button>
                 </div>
               </div>
             `).join("")}
-            ${itemAberto ? renderResumoGabaritoLimpo(
-              itemAberto.resumoQuestoes || [],
-              `${itemAberto.nomeSala} (${itemAberto.modoLabel})`,
-              `${itemAberto.dataHora} • ${itemAberto.acertos}/${itemAberto.total} acertos`,
-              "btnFecharBatHistResumo"
-            ) : ""}
+            ${itemAberto ? `
+              ${renderCompactAnswersSummaryHtml(itemAberto.respostasTodos || [], "📋 Respostas de Todos os Participantes da Sala")}
+              ${renderResumoGabaritoLimpo(
+                itemAberto.resumoQuestoes || [],
+                `${itemAberto.nomeSala} (${itemAberto.modoLabel})`,
+                `${itemAberto.dataHora} • ${itemAberto.acertos}/${itemAberto.total} acertos`,
+                "btnFecharBatHistResumo"
+              )}
+            ` : ""}
           </div>
         `;
       };
@@ -10214,13 +10644,45 @@ Retorne APENAS um JSON válido:
       };
 
       // =====================================================================
-      // SE ESTIVER DENTRO DE UMA SALA ATIVA
+      // SE ESTIVER DENTRO DE UMA SALA ATIVA (JOGADOR OU FISCAL MESTRE/ADMIN)
       // =====================================================================
       if (activeRoom) {
         const playersList = Object.values(activeRoom.players || {});
         const isHost = activeRoom.hostKey === userKey;
         const myPlayer = activeRoom.players ? activeRoom.players[userKey] : null;
+        const isSpectator = battleSpectatorMode || !myPlayer;
         const poteAtual = (Number(activeRoom.aposta) || 0) * playersList.length;
+
+        const adminControlBarHtml = isAdminOrMaster ? `
+          <div class="study-section-box" style="border-color:#38bdf8; margin-top:10px;">
+            <div class="row-controls" style="margin-bottom:0;">
+              <div>
+                <strong style="color:#7dd3fc; font-size:0.86rem;">🛡️ Poderes de Comando (Mestre / Admin)</strong>
+                <div class="sub">${isSpectator ? "Você está no MODO FISCALIZAÇÃO (examinando a batalha sem apostar)." : "Você tem controle total sobre esta sala."}</div>
+              </div>
+              <div style="display:flex; flex-wrap:wrap; gap:6px;">
+                ${activeRoom.status === "running" ? `<button type="button" class="warn" id="btnAdminForcarFim">⏹️ Encerrar Batalha Agora</button>` : ""}
+                <button type="button" class="danger" id="btnAdminExcluirSalaAtual">🗑️ Excluir Sala</button>
+              </div>
+            </div>
+          </div>
+        ` : "";
+
+        const bindAdminRoomControls = () => {
+          const btnDel = document.getElementById("btnAdminExcluirSalaAtual");
+          if (btnDel) btnDel.onclick = async () => {
+            await deleteBattleRoomOnline(activeRoom.id);
+            battleActiveRoomId = null;
+            battleSpectatorMode = false;
+            renderAll();
+          };
+          const btnEnd = document.getElementById("btnAdminForcarFim");
+          if (btnEnd) btnEnd.onclick = async () => {
+            Object.values(activeRoom.players || {}).forEach(p => { if (!p.finished) { p.finished = true; p.finishedAt = Date.now(); } });
+            await checkBattleRoomStateTransitions(activeRoom);
+            renderAll();
+          };
+        };
 
         // 1) SALA DE ESPERA (LOBBY)
         if (activeRoom.status === "waiting") {
@@ -10232,8 +10694,12 @@ Retorne APENAS um JSON válido:
                   <strong class="text-white text-lg">⚔️ ${activeRoom.nome}</strong>
                   <div class="sub">Questões: <strong>${activeRoom.qtdQuestoes}Q (IA)</strong> • Tempo por questão: <strong>${activeRoom.tempoPorQuestaoMin} min</strong> • Aposta: <strong>${activeRoom.aposta > 0 ? `${activeRoom.aposta} pts (Pote atual: ${poteAtual} pts)` : "Grátis (0 pts)"}</strong></div>
                 </div>
-                <button type="button" class="danger" id="btnSairSalaBatalha">Sair da Sala</button>
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                  <button type="button" class="primary" id="btnCopiarLinkSalaAtiva">🔗 Copiar Link da Sala</button>
+                  <button type="button" class="danger" id="btnSairSalaBatalha">Sair da Sala</button>
+                </div>
               </div>
+              ${battleLinkCopiedMsg ? `<div id="battleLinkCopiedToast" class="msg-ok">${battleLinkCopiedMsg}</div>` : ""}
 
               <div class="study-section-box">
                 <h4>👥 Participantes na Sala (${playersList.length}/${activeRoom.maxPlayers})</h4>
@@ -10241,65 +10707,124 @@ Retorne APENAS um JSON válido:
                   ${playersList.map(p => `
                     <span class="save-badge ${p.key === activeRoom.hostKey ? "" : "cloud-ok"}">
                       ${p.key === activeRoom.hostKey ? "👑 " : "🎖️ "}${p.apelido} ${p.key === userKey ? "(Você)" : ""}
+                      ${(isAdminOrMaster || isHost) && p.key !== userKey ? `<button type="button" data-kick-player="${p.key}" title="Remover da sala" style="padding:1px 6px; font-size:0.68rem; margin-left:4px; border-radius:999px;" class="danger">✕</button>` : ""}
                     </span>
                   `).join("")}
                 </div>
-                <div class="sub" style="margin-top:10px;">Aguardando outros candidatos entrarem... O chat flutuante já está liberado no canto inferior direito!</div>
+                <div class="sub" style="margin-top:10px;">Envie o link da sala para seus amigos entrarem direto aqui! O chat flutuante já está liberado.</div>
               </div>
 
               ${battleErrorMsg ? `<div class="msg-err">${battleErrorMsg}</div>` : ""}
 
               <div class="post-actions" style="margin-top:14px;">
-                ${isHost ? `
+                ${(isHost || isAdminOrMaster) ? `
                   <button type="button" class="success" id="btnIniciarBatalhaHost" ${battleCreatingOrStarting ? "disabled" : ""}>
-                    ${battleCreatingOrStarting ? "⏳ IA gerando questões inéditas AOCP..." : `🚀 Iniciar Batalha Agora (${activeRoom.qtdQuestoes}Q • Timer 20s)`}
+                    🚀 Iniciar Batalha Agora (${activeRoom.qtdQuestoes}Q IA • Timer 20s)
                   </button>
                   <button type="button" class="danger" id="btnEncerrarSalaHost" ${battleCreatingOrStarting ? "disabled" : ""}>Excluir Sala</button>
                 ` : `<div class="save-badge cloud-ok">⏳ Aguardando o anfitrião (${activeRoom.hostNome}) iniciar a batalha...</div>`}
               </div>
+              ${adminControlBarHtml}
             </div>
             ${buildBattleHistoryHtml()}
           `;
 
+          document.getElementById("btnCopiarLinkSalaAtiva").onclick = () => copyBattleRoomLink(activeRoom.id);
+
           document.getElementById("btnSairSalaBatalha").onclick = async () => {
-            if (activeRoom.players && activeRoom.players[userKey]) {
+            if (!isSpectator && activeRoom.players && activeRoom.players[userKey]) {
               delete activeRoom.players[userKey];
               await saveBattleRoomOnline(activeRoom);
             }
             battleActiveRoomId = null;
+            battleSpectatorMode = false;
             renderAll();
           };
+
+          mainContent.querySelectorAll("[data-kick-player]").forEach(btn => {
+            btn.onclick = async () => {
+              const pk = btn.getAttribute("data-kick-player");
+              if (activeRoom.players && activeRoom.players[pk]) {
+                delete activeRoom.players[pk];
+                await saveBattleRoomOnline(activeRoom);
+                renderAll();
+              }
+            };
+          });
 
           const btnEnc = document.getElementById("btnEncerrarSalaHost");
           if (btnEnc) btnEnc.onclick = async () => {
             await deleteBattleRoomOnline(activeRoom.id);
             battleActiveRoomId = null;
+            battleSpectatorMode = false;
             renderAll();
           };
 
           const btnIni = document.getElementById("btnIniciarBatalhaHost");
           if (btnIni) btnIni.onclick = async () => {
+            unlockBattleAudio();
             battleCreatingOrStarting = true;
             battleErrorMsg = "";
+            activeRoom.status = "generating";
+            activeRoom.generatingStartedAt = Date.now();
+            activeRoom.generatingDone = 0;
+            activeRoom.generatingTotal = activeRoom.qtdQuestoes;
+            activeRoom.generatingBatchInfo = "Conectando com a IA...";
+            await saveBattleRoomOnline(activeRoom);
             renderAll();
             try {
-              const questoes = await generateBattleQuestionsAI(activeRoom.qtdQuestoes, activeRoom.disciplinas);
+              const questoes = await generateBattleQuestionsAI(
+                activeRoom.qtdQuestoes,
+                activeRoom.disciplinas,
+                async (done, total, bIdx, bTotal) => {
+                  activeRoom.generatingDone = done;
+                  activeRoom.generatingTotal = total;
+                  activeRoom.generatingBatchInfo = `Gerando lote ${bIdx} de ${bTotal} (${done}/${total} questões prontas)...`;
+                  await saveBattleRoomOnline(activeRoom);
+                  if (secaoPrincipal === "BATALHA_ONLINE") renderAll();
+                }
+              );
               activeRoom.questoes = questoes;
               activeRoom.status = "prep";
-              activeRoom.prepEndAt = Date.now() + 20000; // 20 segundos de preparação!
+              activeRoom.prepEndAt = Date.now() + 20000; // 20 segundos com som de bip!
+              battleLastBeepSec = null;
               await saveBattleRoomOnline(activeRoom);
             } catch (err) {
               battleErrorMsg = err && err.message ? err.message : "Erro ao gerar questões com IA.";
+              activeRoom.status = "waiting";
+              await saveBattleRoomOnline(activeRoom);
             } finally {
               battleCreatingOrStarting = false;
               renderAll();
             }
           };
+          bindAdminRoomControls();
           bindBattleHistEvents();
           return;
         }
 
-        // 2) CONTAGEM REGRESSIVA DE 20 SEGUNDOS (PREPARAÇÃO)
+        // 2) TELA DE GERAÇÃO DE QUESTÕES PELA IA COM CRONÔMETRO PARA TODOS OS USUÁRIOS
+        if (activeRoom.status === "generating") {
+          const elapsedGen = activeRoom.generatingStartedAt ? Math.max(0, Math.floor((Date.now() - activeRoom.generatingStartedAt) / 1000)) : 0;
+          const doneQ = Number(activeRoom.generatingDone || 0);
+          const totQ = Number(activeRoom.generatingTotal || activeRoom.qtdQuestoes || 15);
+          const pctGen = Math.min(100, Math.round((doneQ / Math.max(1, totQ)) * 100));
+          mainContent.innerHTML = `
+            <div class="battle-gen-box anim-pop">
+              <div class="timer-kicker" style="display:inline-block; border-left:none; padding:0; color:#60a5fa;">🤖 MOTOR IA INSTITUTO AOCP EM AÇÃO</div>
+              <h2 style="font-size:1.35rem; font-weight:900; color:#ffffff; margin:6px 0 0 0;">GERANDO QUESTÕES INÉDITAS DA SALA...</h2>
+              <div class="battle-gen-timer" id="battleGenTimerDisplay">${formatDuration(elapsedGen)}</div>
+              <div style="font-size:0.92rem; font-weight:700; color:#93c5fd;">${activeRoom.generatingBatchInfo || `Preparando ${totQ} questões comentadas...`}</div>
+              <div class="rank-progress-bar" style="max-width:420px; margin:14px auto 0 auto;"><div class="rank-progress-fill" style="width:${Math.max(8, pctGen)}%;"></div></div>
+              <div class="sub" style="margin-top:12px;">Aguarde sem fechar a página — assim que terminar, o cronômetro de 20s com som de bip começará automaticamente para todos!</div>
+              ${adminControlBarHtml}
+            </div>
+          `;
+          bindAdminRoomControls();
+          return;
+        }
+
+        // 3) CONTAGEM REGRESSIVA DE 20 SEGUNDOS (PREPARAÇÃO COM BIP)
         if (activeRoom.status === "prep") {
           const rem = Math.max(0, Math.ceil((activeRoom.prepEndAt - Date.now()) / 1000));
           mainContent.innerHTML = `
@@ -10308,23 +10833,68 @@ Retorne APENAS um JSON válido:
               <div class="battle-countdown-num" id="battlePrepSecondsDisplay">${rem}s</div>
               <div style="font-size:1.1rem; font-weight:800; color:#ffffff; margin-top:8px;">${activeRoom.nome}</div>
               <div class="sub" style="color:#fde68a; margin-top:6px;">
-                ${activeRoom.qtdQuestoes} questões inéditas geradas pela IA • ${activeRoom.tempoPorQuestaoMin} min por questão • ${activeRoom.aposta > 0 ? `Pote em disputa: ${poteAtual} pts!` : "Rodada Grátis"}
+                ${activeRoom.qtdQuestoes} questões inéditas prontas • ${activeRoom.tempoPorQuestaoMin} min por questão • ${activeRoom.aposta > 0 ? `Pote em disputa: ${poteAtual} pts!` : "Rodada Grátis"}
               </div>
-              <div class="sub" style="margin-top:8px;">Respire fundo, ajuste o foco e aguarde a Questão 1 abrir automaticamente!</div>
+              <div style="margin-top:14px;">
+                <button type="button" class="${battleSoundEnabled ? "warn" : ""}" id="btnToggleBattleSound">
+                  ${battleSoundEnabled ? "🔊 Som de Bip: ATIVADO" : "🔇 Som de Bip: MUDO"}
+                </button>
+              </div>
+              ${adminControlBarHtml}
             </div>
           `;
+          document.getElementById("btnToggleBattleSound").onclick = () => {
+            unlockBattleAudio();
+            battleSoundEnabled = !battleSoundEnabled;
+            if (battleSoundEnabled) playBattleBeep(880, 120, 0.16);
+            renderAll();
+          };
+          bindAdminRoomControls();
           return;
         }
 
-        // 3) BATALHA EM ANDAMENTO
+        // 4) BATALHA EM ANDAMENTO (MODO JOGADOR OU MODO FISCALIZAÇÃO MESTRE/ADMIN)
         if (activeRoom.status === "running") {
           const questoes = activeRoom.questoes || [];
-          const q = questoes[battleCurrentQIdx] || questoes[0];
-          const myRespostas = (myPlayer && myPlayer.respostas) ? myPlayer.respostas : {};
-          const chosen = q ? myRespostas[q.numero] : undefined;
           const secPerQ = (Number(activeRoom.tempoPorQuestaoMin) || 2) * 60;
           const elapsed = Math.floor((Date.now() - (activeRoom.battleStartAt || Date.now())) / 1000);
           const remQ = Math.max(0, secPerQ - (elapsed % secPerQ));
+
+          if (isSpectator && isAdminOrMaster) {
+            const liveSummary = buildCompactAnswersSummaryData(questoes, activeRoom.players || {});
+            mainContent.innerHTML = `
+              <div class="panel" style="border-color:#38bdf8;">
+                <div class="row-controls">
+                  <div>
+                    <div class="timer-kicker" style="color:#38bdf8; border-left-color:#38bdf8; margin-bottom:4px;">👁️ MODO FISCALIZAÇÃO (MESTRE / ADMIN)</div>
+                    <strong class="text-white text-lg">⚔️ Examinando: ${activeRoom.nome}</strong>
+                    <div class="sub">Questões: ${questoes.length}Q • Jogadores: ${playersList.length} • Pote: ${poteAtual} pts</div>
+                  </div>
+                  <div style="display:flex; gap:8px; align-items:center;">
+                    <span class="save-badge cloud-ok">⏱️ Tempo da Questão: <strong id="battleQTimerDisplay">${formatDuration(remQ)}</strong></span>
+                    <button type="button" id="btnSairFiscalizacao">← Voltar ao Lobby</button>
+                  </div>
+                </div>
+                ${adminControlBarHtml}
+                ${renderCompactAnswersSummaryHtml(liveSummary, "📡 Acompanhamento ao Vivo — Erros e Acertos da Sala")}
+              </div>
+              ${renderResumoGabaritoLimpo(
+                questoes.map(q => ({ ...q, marcada: q.correta })),
+                `Gabarito Oficial da Sala (${activeRoom.nome})`,
+                `Visão exclusiva de fiscalização Mestre/Admin`,
+                "btnSairFiscalizacaoBottom"
+              )}
+            `;
+            document.getElementById("btnSairFiscalizacao").onclick = () => { battleActiveRoomId = null; battleSpectatorMode = false; renderAll(); };
+            const btnFB = document.getElementById("btnSairFiscalizacaoBottom");
+            if (btnFB) btnFB.onclick = () => { battleActiveRoomId = null; battleSpectatorMode = false; renderAll(); };
+            bindAdminRoomControls();
+            return;
+          }
+
+          const q = questoes[battleCurrentQIdx] || questoes[0];
+          const myRespostas = (myPlayer && myPlayer.respostas) ? myPlayer.respostas : {};
+          const chosen = q ? myRespostas[q.numero] : undefined;
           const myFinished = Boolean(myPlayer && myPlayer.finished);
 
           mainContent.innerHTML = `
@@ -10341,8 +10911,8 @@ Retorne APENAS um JSON válido:
 
               ${myFinished ? `
                 <div class="confirm-box">
-                  <strong>✅ Você já enviou suas respostas!</strong> Aguardando os demais participantes finalizarem (ou o tempo encerrar) para liberar o placar final e o gabarito comentado.
-                  ${isHost ? `<div style="margin-top:10px;"><button type="button" class="warn" id="btnForcarFimBatalha">🏁 Encerrar Batalha e Ver Gabarito Agora</button></div>` : ""}
+                  <strong>✅ Você já enviou suas respostas!</strong> Aguardando os demais participantes finalizarem (ou o tempo encerrar) para liberar o placar final, as respostas de todos e o gabarito comentado.
+                  ${(isHost || isAdminOrMaster) ? `<div style="margin-top:10px;"><button type="button" class="warn" id="btnForcarFimBatalha">🏁 Encerrar Batalha e Ver Gabarito Agora</button></div>` : ""}
                 </div>
               ` : (q ? `
                 <div class="q-enunciado" style="margin-top:12px;">${formatarAlternativa(q.enunciado)}</div>
@@ -10360,6 +10930,7 @@ Retorne APENAS um JSON válido:
                   </div>
                 </div>
               ` : "")}
+              ${adminControlBarHtml}
             </div>
           `;
 
@@ -10392,12 +10963,14 @@ Retorne APENAS um JSON válido:
             await checkBattleRoomStateTransitions(activeRoom);
             renderAll();
           };
+          bindAdminRoomControls();
           return;
         }
 
-        // 4) BATALHA FINALIZADA — PLACAR + GABARITO COMENTADO + CHAT ATIVO POR 5 MIN
+        // 5) BATALHA FINALIZADA — PLACAR + RESUMO SIMPLES DE TODOS + GABARITO COMENTADO + CHAT 5 MIN
         if (activeRoom.status === "finished") {
           const board = activeRoom.placarFinal || [];
+          const respostasTodos = activeRoom.respostasTodos || buildCompactAnswersSummaryData(activeRoom.questoes || [], activeRoom.players || {});
           const myRespostas = (myPlayer && myPlayer.respostas) ? myPlayer.respostas : {};
           const resumoQs = (activeRoom.questoes || []).map(q => ({
             numero: q.numero,
@@ -10415,7 +10988,7 @@ Retorne APENAS um JSON válido:
                 <div>
                   <div class="timer-kicker" style="margin-bottom:4px;">🏁 BATALHA FINALIZADA • GABARITO LIBERADO</div>
                   <strong class="text-white text-lg">🏆 Resultado — ${activeRoom.nome}</strong>
-                  <div class="sub">${activeRoom.aposta > 0 ? `Pote Total: <strong>${activeRoom.poteTotal || poteAtual} pts</strong> (entregue ao 1º lugar!)` : "Rodada Grátis"} • O chat flutuante permanece ativo por <strong>5 minutos</strong> para comentar o gabarito!</div>
+                  <div class="sub">${activeRoom.aposta > 0 ? `Pote Total: <strong>${activeRoom.poteTotal || poteAtual} pts</strong> (entregue ao 1º lugar!)` : "Rodada Grátis"} • O chat flutuante permanece ativo por <strong>5 minutos</strong>!</div>
                 </div>
                 <button type="button" class="warn" id="btnVoltarLobbyBatalha">← Voltar ao Lobby</button>
               </div>
@@ -10444,6 +11017,9 @@ Retorne APENAS um JSON válido:
                   </tbody>
                 </table>
               </div>
+
+              ${renderCompactAnswersSummaryHtml(respostasTodos, "📋 Erros e Acertos de Todos os Participantes da Sala")}
+              ${adminControlBarHtml}
             </div>
 
             ${renderResumoGabaritoLimpo(resumoQs, activeRoom.nome, `Salvo automaticamente no seu Histórico de Batalhas`, "btnFecharGabBatalhaFim")}
@@ -10451,20 +11027,33 @@ Retorne APENAS um JSON válido:
 
           document.getElementById("btnVoltarLobbyBatalha").onclick = () => {
             battleActiveRoomId = null;
+            battleSpectatorMode = false;
             renderAll();
           };
           const btnF = document.getElementById("btnFecharGabBatalhaFim");
-          if (btnF) btnF.onclick = () => { battleActiveRoomId = null; renderAll(); };
+          if (btnF) btnF.onclick = () => { battleActiveRoomId = null; battleSpectatorMode = false; renderAll(); };
+          bindAdminRoomControls();
           return;
         }
       }
 
       // =====================================================================
-      // LOBBY PRINCIPAL: CRIAR SALA + SALAS ABERTAS + HISTÓRICO
+      // LOBBY PRINCIPAL: CRIAR SALA + SALAS ABERTAS + PAINEL MESTRE/ADMIN + HISTÓRICO
       // =====================================================================
-      const openRooms = Object.values(battleRoomsCache || {})
-        .filter(r => r && r.status === "waiting")
+      const allRooms = Object.values(battleRoomsCache || {})
+        .filter(r => r && r.id)
         .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+      const openRooms = allRooms.filter(r => r.status === "waiting");
+      const ongoingRooms = allRooms.filter(r => r.status === "generating" || r.status === "prep" || r.status === "running");
+      const finishedRooms = allRooms.filter(r => r.status === "finished").slice(0, 8);
+
+      const statusBadgeMap = {
+        waiting: "🟡 Aberta (Lobby)",
+        generating: "🔵 Gerando IA",
+        prep: "🟠 Preparação 20s",
+        running: "🟢 Em Batalha",
+        finished: "⚪ Finalizada"
+      };
 
       mainContent.innerHTML = `
         <div class="panel" style="border-color:#f59e0b;">
@@ -10472,13 +11061,14 @@ Retorne APENAS um JSON válido:
             <div>
               <div class="timer-kicker" style="margin-bottom:4px;">ARENA MULTIPLAYER • TEMPO REAL + IA</div>
               <strong class="text-white text-lg">⚔️ Batalha Online PMPE (Instituto AOCP)</strong>
-              <div class="sub">Desafie outros candidatos em tempo real com questões inéditas geradas por IA, timer de 20s para preparação, apostas de pontos e chat flutuante (ativo até 5 min após o fim)!</div>
+              <div class="sub">Desafie outros candidatos em tempo real com questões inéditas da IA, link direto para sala, timer de 20s com bip, apostas de pontos e chat flutuante!</div>
             </div>
             <div style="display:flex; gap:8px; align-items:center;">
               <span class="save-badge">💰 Saldo: ${myCoins} pts</span>
               <button type="button" id="btnAtualizarSalasOnline">🔄 Atualizar Salas</button>
             </div>
           </div>
+          ${battleLinkCopiedMsg ? `<div id="battleLinkCopiedToast" class="msg-ok">${battleLinkCopiedMsg}</div>` : ""}
 
           <div class="battle-mode-grid">
             <button type="button" class="battle-mode-card ${battleFormMode === "batalha15" ? "active" : ""}" data-bmode="batalha15">
@@ -10491,7 +11081,7 @@ Retorne APENAS um JSON válido:
             </button>
             <button type="button" class="battle-mode-card ${battleFormMode === "simulado_grupo" ? "active" : ""}" data-bmode="simulado_grupo">
               <div style="font-weight:800; color:#60a5fa; font-size:0.95rem;">🏆 Simulado Online em Grupo</div>
-              <div class="sub">Sala para vários usuários (até 20) • Configure nº de questões, assuntos e aposta.</div>
+              <div class="sub">Sala para até 20 usuários • Configure nº de questões, assuntos e aposta.</div>
             </button>
           </div>
 
@@ -10536,23 +11126,49 @@ Retorne APENAS um JSON válido:
 
         <div class="panel">
           <strong class="text-white text-base">🌐 Salas Abertas Aguardando Jogadores (${openRooms.length})</strong>
-          <div class="sub">Clique em "Entrar na Sala" para participar da batalha em tempo real.</div>
+          <div class="sub">Entre em uma sala aberta ou copie o link direto para convidar outros candidatos.</div>
           ${openRooms.length === 0 ? `<div class="sub" style="margin-top:10px;">Nenhuma sala aberta no momento. Crie a primeira sala acima!</div>` : openRooms.map(r => {
             const pCount = Object.keys(r.players || {}).length;
-            const cheio = pCount >= (r.maxPlayers || 2);
+            const cheio = pCount >= (r.maxPlayers || 4);
             return `
               <div class="history-card">
                 <div>
                   <strong class="text-white">⚔️ ${r.nome} <span class="save-badge">${r.modoLabel}</span></strong>
                   <div class="sub">Anfitrião: ${r.hostNome} • Jogadores: <strong>${pCount}/${r.maxPlayers}</strong> • ${r.qtdQuestoes}Q (${r.tempoPorQuestaoMin} min/Q) • Aposta: <strong>${r.aposta > 0 ? `${r.aposta} pts` : "Grátis"}</strong></div>
                 </div>
-                <button type="button" class="warn" data-join-room="${r.id}" ${cheio ? "disabled" : ""}>
-                  ${cheio ? "Sala Cheia" : "Entrar na Sala →"}
-                </button>
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                  <button type="button" class="primary" data-copy-room-link="${r.id}">🔗 Link</button>
+                  <button type="button" class="warn" data-join-room="${r.id}" ${cheio ? "disabled" : ""}>${cheio ? "Sala Cheia" : "Entrar →"}</button>
+                  ${isAdminOrMaster ? `<button type="button" class="danger" data-admin-del-room="${r.id}">🗑️ Excluir</button>` : ""}
+                </div>
               </div>
             `;
           }).join("")}
         </div>
+
+        ${isAdminOrMaster ? `
+          <div class="panel" style="border-color:#38bdf8;">
+            <strong class="text-white text-base" style="color:#7dd3fc;">🛡️ Comando de Fiscalização da Arena (Mestre / Admin)</strong>
+            <div class="sub">Examine batalhas em andamento sem apostar, encerre salas travadas ou exclua salas abertas/finalizadas.</div>
+            ${ongoingRooms.length === 0 && finishedRooms.length === 0
+              ? `<div class="sub" style="margin-top:10px;">Nenhuma batalha em andamento ou finalizada recente na nuvem.</div>`
+              : [...ongoingRooms, ...finishedRooms].map(r => {
+                const pCount = Object.keys(r.players || {}).length;
+                return `
+                  <div class="history-card" style="border-color:${r.status === "running" ? "#10e0a0" : "#1e293b"};">
+                    <div>
+                      <strong class="text-white">${r.nome} <span class="save-badge">${statusBadgeMap[r.status] || r.status}</span></strong>
+                      <div class="sub">Anfitrião: ${r.hostNome} • Jogadores: ${pCount} • ${r.qtdQuestoes}Q • Aposta: ${r.aposta || 0} pts</div>
+                    </div>
+                    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                      <button type="button" class="primary" data-admin-inspect-room="${r.id}">👁️ Examinar / Fiscalizar</button>
+                      <button type="button" class="danger" data-admin-del-room="${r.id}">🗑️ Excluir Sala</button>
+                    </div>
+                  </div>
+                `;
+              }).join("")}
+          </div>
+        ` : ""}
 
         ${buildBattleHistoryHtml()}
       `;
@@ -10561,6 +11177,27 @@ Retorne APENAS um JSON válido:
         await fetchBattleRoomsOnline();
         renderAll();
       };
+
+      mainContent.querySelectorAll("[data-copy-room-link]").forEach(btn => {
+        btn.onclick = () => copyBattleRoomLink(btn.getAttribute("data-copy-room-link"));
+      });
+
+      mainContent.querySelectorAll("[data-admin-del-room]").forEach(btn => {
+        btn.onclick = async () => {
+          const rid = btn.getAttribute("data-admin-del-room");
+          await deleteBattleRoomOnline(rid);
+          renderAll();
+        };
+      });
+
+      mainContent.querySelectorAll("[data-admin-inspect-room]").forEach(btn => {
+        btn.onclick = () => {
+          battleActiveRoomId = btn.getAttribute("data-admin-inspect-room");
+          battleSpectatorMode = true;
+          battleChatMinimized = false;
+          renderAll();
+        };
+      });
 
       mainContent.querySelectorAll("[data-bmode]").forEach(btn => {
         btn.onclick = () => {
@@ -10599,6 +11236,7 @@ Retorne APENAS um JSON válido:
       });
 
       document.getElementById("btnCriarSalaBatalha").onclick = async () => {
+        unlockBattleAudio();
         const apostaFinal = battleFormMode === "gratis5" ? 0 : (Number(battleFormAposta) || 0);
         if (apostaFinal > myCoins) {
           battleErrorMsg = `Saldo insuficiente! Você tem ${myCoins} pts disponíveis para apostar.`;
@@ -10626,17 +11264,19 @@ Retorne APENAS um JSON válido:
             [userKey]: { key: userKey, apelido: displayName, joinedAt: Date.now(), respostas: {}, finished: false }
           },
           chat: [
-            { id: Date.now(), authorKey: "system", author: "SISTEMA", hora: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }), texto: `Sala criada por ${displayName}! Aguardando jogadores.` }
+            { id: Date.now(), authorKey: "system", author: "SISTEMA", hora: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }), texto: `Sala criada por ${displayName}! Envie o link direto para convidar oponentes.` }
           ]
         };
         await saveBattleRoomOnline(room);
         battleActiveRoomId = roomId;
+        battleSpectatorMode = false;
         battleChatMinimized = false;
         renderAll();
       };
 
       mainContent.querySelectorAll("[data-join-room]").forEach(btn => {
         btn.onclick = async () => {
+          unlockBattleAudio();
           const rid = btn.getAttribute("data-join-room");
           await fetchBattleRoomsOnline();
           const r = battleRoomsCache[rid];
@@ -10654,6 +11294,7 @@ Retorne APENAS um JSON válido:
           r.players[userKey] = { key: userKey, apelido: displayName, joinedAt: Date.now(), respostas: {}, finished: false };
           await saveBattleRoomOnline(r);
           battleActiveRoomId = rid;
+          battleSpectatorMode = false;
           battleChatMinimized = false;
           battleErrorMsg = "";
           renderAll();
