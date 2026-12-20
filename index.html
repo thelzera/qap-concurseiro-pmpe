@@ -1093,6 +1093,241 @@
       border: 1px solid rgba(139, 92, 246, 0.45);
     }
 
+  
+    /* === PROMOÇÃO DE PATENTE PMPE + FOGOS + ARSENAL === */
+    .promo-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 10050;
+      background: radial-gradient(circle at center, rgba(15, 23, 42, 0.88) 0%, rgba(2, 6, 23, 0.96) 100%);
+      backdrop-filter: blur(6px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      animation: fadeSlideIn 0.35s ease both;
+    }
+    #fireworksPromoCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      pointer-events: none;
+      z-index: 10051;
+    }
+    .promo-card {
+      position: relative;
+      z-index: 10052;
+      max-width: 480px;
+      width: 100%;
+      background: linear-gradient(180deg, #0f172a 0%, #091122 100%);
+      border: 2px solid #f59e0b;
+      border-radius: 22px;
+      padding: 28px 24px;
+      text-align: center;
+      box-shadow: 0 0 60px rgba(245, 158, 11, 0.45), 0 25px 50px rgba(0, 0, 0, 0.85);
+      animation: popIn 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+    }
+    .promo-emblem-glow {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      border-radius: 999px;
+      background: radial-gradient(circle, rgba(245, 158, 11, 0.35) 0%, rgba(15, 23, 42, 0) 72%);
+      animation: chamaPulso 1.2s infinite alternate;
+      margin: 8px 0 12px 0;
+    }
+    .rank-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(15, 23, 42, 0.95);
+      border: 1px solid rgba(245, 158, 11, 0.55);
+      border-radius: 999px;
+      padding: 3px 10px 3px 6px;
+      font-size: 0.75rem;
+      font-weight: 800;
+      color: #fde68a;
+    }
+    .rank-progress-bar {
+      width: 100%;
+      height: 10px;
+      background: #020617;
+      border: 1px solid #334155;
+      border-radius: 999px;
+      overflow: hidden;
+      margin-top: 8px;
+    }
+    .rank-progress-fill {
+      height: 100%;
+      background: linear-gradient(90deg, #f59e0b 0%, #10e0a0 100%);
+      border-radius: 999px;
+      transition: width 0.4s ease;
+    }
+    .career-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+      gap: 10px;
+      margin-top: 12px;
+    }
+    .career-step {
+      background: #020617;
+      border: 1px solid #1e293b;
+      border-radius: 12px;
+      padding: 12px 10px;
+      text-align: center;
+      transition: all 0.2s ease;
+    }
+    .career-step.unlocked {
+      border-color: rgba(16, 185, 129, 0.5);
+      background: rgba(6, 78, 59, 0.16);
+    }
+    .career-step.current {
+      border-color: #f59e0b;
+      background: rgba(245, 158, 11, 0.14);
+      box-shadow: 0 0 20px rgba(245, 158, 11, 0.22);
+    }
+    .career-step.locked {
+      opacity: 0.45;
+      filter: grayscale(0.7);
+    }
+    .arsenal-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+      gap: 10px;
+      margin-top: 12px;
+    }
+    .arsenal-card {
+      background: #020617;
+      border: 1px solid #1e293b;
+      border-radius: 12px;
+      padding: 13px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .arsenal-card.owned { border-color: rgba(16, 185, 129, 0.55); }
+    .arsenal-card.equipped { border-color: #f59e0b; background: rgba(245, 158, 11, 0.1); }
+    .hist-summary-modal {
+      background: #0a1222;
+      border: 1.5px solid #f59e0b;
+      border-radius: 16px;
+      padding: 18px;
+      margin-top: 14px;
+    }
+
+  
+    /* === BATALHA ONLINE + CHAT FLUTUANTE === */
+    .battle-mode-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 10px;
+      margin-top: 10px;
+    }
+    .battle-mode-card {
+      background: #020617;
+      border: 1.5px solid #1e293b;
+      border-radius: 14px;
+      padding: 14px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      text-align: left;
+    }
+    .battle-mode-card:hover { border-color: #f59e0b; transform: translateY(-2px); }
+    .battle-mode-card.active {
+      border-color: #f59e0b;
+      background: rgba(245, 158, 11, 0.14);
+      box-shadow: 0 0 22px rgba(245, 158, 11, 0.22);
+    }
+    .battle-countdown-box {
+      text-align: center;
+      padding: 36px 20px;
+      background: radial-gradient(circle at center, rgba(245, 158, 11, 0.22) 0%, #091122 75%);
+      border: 2px solid #f59e0b;
+      border-radius: 18px;
+      margin-bottom: 16px;
+    }
+    .battle-countdown-num {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 4.2rem;
+      font-weight: 900;
+      color: #fde047;
+      text-shadow: 0 0 28px rgba(245, 158, 11, 0.7);
+      line-height: 1.1;
+    }
+    .battle-chat-fab {
+      position: fixed;
+      bottom: 76px;
+      right: 20px;
+      z-index: 9997;
+      background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+      color: #ffffff;
+      border: 1.5px solid #60a5fa;
+      border-radius: 999px;
+      padding: 10px 16px;
+      font-size: 0.84rem;
+      font-weight: 800;
+      box-shadow: 0 10px 26px rgba(37, 99, 235, 0.45);
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+    }
+    .battle-chat-box {
+      position: fixed;
+      bottom: 76px;
+      right: 20px;
+      z-index: 9997;
+      width: min(360px, calc(100vw - 32px));
+      background: #0b1324;
+      border: 1.5px solid #3b82f6;
+      border-radius: 16px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.85);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .battle-chat-header {
+      background: linear-gradient(90deg, #1e3a8a 0%, #0f172a 100%);
+      padding: 10px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      border-bottom: 1px solid #1e293b;
+    }
+    .battle-chat-msgs {
+      max-height: 230px;
+      min-height: 140px;
+      overflow-y: auto;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      background: #020617;
+    }
+    .battle-chat-msg {
+      padding: 7px 10px;
+      border-radius: 10px;
+      background: #13203a;
+      border: 1px solid #243352;
+      font-size: 0.8rem;
+      color: #f8fafc;
+    }
+    .battle-chat-msg.mine {
+      background: rgba(37, 99, 235, 0.22);
+      border-color: rgba(96, 165, 250, 0.5);
+    }
+    .battle-chat-input-row {
+      display: flex;
+      gap: 6px;
+      padding: 8px;
+      background: #0f172a;
+      border-top: 1px solid #1e293b;
+    }
+
   </style>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col selection:bg-amber-500 selection:text-slate-950">
@@ -1192,6 +1427,7 @@
       QUESTOES_CRONOGRAMA: "Questões do Cronograma",
       SIMULADOS: "Simulados AOCP",
       REDACAO_IA: "Redação IA",
+      BATALHA_ONLINE: "Batalha Online",
       HISTORICO: "Histórico (Save)",
       CLASSIFICACAO: "Classificação",
       PAINEL_MESTRE: "Painel Mestre"
@@ -3284,17 +3520,25 @@ Retorne APENAS um JSON válido:
       return false;
     }
 
-    async function generateQuestionsWithAI(assuntoFoco, count = 10) {
-      const prompt = `Crie ${count} questões inéditas estilo banca Instituto AOCP para o concurso de Soldado da PMPE sobre o assunto: "${assuntoFoco}".
+    async function generateQuestionsWithAI(assuntoFoco, count = 10, existingEnunciados = [], disciplinaHint = "") {
+      const disc = disciplinaHint || (EDITAL_PMPE_COMPLETO.find(e => e.assunto === assuntoFoco)?.disciplina) || assuntoFoco;
+      const avoidList = (existingEnunciados || []).slice(-25);
+      const prompt = `Você é um elaborador oficial da banca Instituto AOCP para o concurso de Soldado da Polícia Militar de Pernambuco (PMPE).
+Crie exatamente ${count} questões INÉDITAS, gabaritadas e detalhadamente comentadas sobre o assunto: "${assuntoFoco}" (Disciplina: ${disc}).
+REGRAS OBRIGATÓRIAS:
+1. NÃO repita nenhuma questão nem enunciado parecido com estes já existentes: ${JSON.stringify(avoidList)}.
+2. Cada questão deve ter 4 alternativas ("A) ...", "B) ...", "C) ...", "D) ...").
+3. O campo "correta" deve ser o índice numérico (0=A, 1=B, 2=C, 3=D) bem distribuído entre A, B, C e D.
+4. O campo "explicacoesAlternativas" deve conter exatamente 4 explicações (uma para cada alternativa A, B, C e D), explicando claramente o ERRO de cada alternativa incorreta e o ACERTO da alternativa correta com base na regra/artigo.
 Retorne APENAS um JSON válido no formato:
 {
   "questoes": [
     {
-      "disciplina": "${assuntoFoco}",
+      "disciplina": "${disc}",
       "enunciado": "Texto completo da questão...",
-      "alternativas": ["A) ...", "B) ...", "C) ...", "D) ...", "E) ..."],
+      "alternativas": ["A) ...", "B) ...", "C) ...", "D) ..."],
       "correta": 0,
-      "explicacoesAlternativas": ["A) ...", "B) ...", "C) ...", "D) ...", "E) ..."]
+      "explicacoesAlternativas": ["A) Correta: ...", "B) Incorreta: ...", "C) Incorreta: ...", "D) Incorreta: ..."]
     }
   ]
 }`;
@@ -3540,103 +3784,7 @@ Retorne APENAS um JSON válido no formato:
           }
         ]
       },
-      {
-        id: "sim-portugues-5",
-        titulo: "Português — Sintaxe e Crase (5Q)",
-        questoes: [
-          {
-            numero: 1,
-            disciplina: "Língua Portuguesa",
-            enunciado: "Assinale a alternativa em que o emprego da crase está INCORRETO:",
-            alternativas: [
-              "A) Os policiais chegaram à delegacia no horário previsto.",
-              "B) A operação teve início às cinco horas da manhã.",
-              "C) O agente entregou o relatório àquela autoridade.",
-              "D) A viatura deslocou-se à pé até a esquina."
-            ],
-            correta: 3,
-            explicacoesAlternativas: [
-              "A) Correta: ocorre fusão da preposição 'a' (exigida por 'chegar a') com o artigo 'a' ('a delegacia').",
-              "B) Correta: locução adverbial feminina de hora ('às cinco horas') leva crase.",
-              "C) Correta: 'entregar algo a alguém' + pronome demonstrativo 'aquela' admite crase ('àquela').",
-              "D) Incorreta: antes de palavra masculina ('pé') ou em locuções como 'a pé', não ocorre crase."
-            ]
-          },
-          {
-            numero: 2,
-            disciplina: "Língua Portuguesa",
-            enunciado: "Em 'Entregaram-se os novos equipamentos à tropa', o sujeito da oração classifica-se como:",
-            alternativas: [
-              "A) Indeterminado",
-              "B) Oração sem sujeito",
-              "C) Paciente ('os novos equipamentos')",
-              "D) Composto ('os novos equipamentos à tropa')"
-            ],
-            correta: 2,
-            explicacoesAlternativas: [
-              "A) Incorreta: verbo 'entregar' com pronome apassivador 'se' forma voz passiva sintética com sujeito paciente.",
-              "B) Incorreta: não é verbo impessoal.",
-              "C) Correta: 'os novos equipamentos' sofrem a ação verbal e concordam com o verbo no plural.",
-              "D) Incorreta: 'à tropa' é objeto indireto."
-            ]
-          },
-          {
-            numero: 3,
-            disciplina: "Língua Portuguesa",
-            enunciado: "Na frase 'O comandante informou aos recrutas que a prova seria aplicada no domingo', a oração iniciada por 'que' exerce função de:",
-            alternativas: [
-              "A) Adjunto adverbial de tempo",
-              "B) Objeto direto",
-              "C) Complemento nominal",
-              "D) Predicativo do sujeito"
-            ],
-            correta: 1,
-            explicacoesAlternativas: [
-              "A) Incorreta: não indica circunstância de tempo.",
-              "B) Correta: oração subordinada substantiva objetiva direta, completando o sentido de 'informou'.",
-              "C) Incorreta: não completa substantivo/adjetivo/advérbio.",
-              "D) Incorreta: não é predicativo."
-            ]
-          },
-          {
-            numero: 4,
-            disciplina: "Língua Portuguesa",
-            enunciado: "Assinale a alternativa em que há concordância verbal CORRETA segundo a norma culta:",
-            alternativas: [
-              "A) Fazem dois anos que o edital foi publicado.",
-              "B) Devem haver muitas questões sobre legislação extravagante.",
-              "C) Mais de um candidato acertou a questão de raciocínio lógico.",
-              "D) Houveram ocorrências graves durante a madrugada."
-            ],
-            correta: 2,
-            explicacoesAlternativas: [
-              "A) Incorreta: 'fazer' indicando tempo decorrido é impessoal ('Faz dois anos').",
-              "B) Incorreta: 'haver' como existir é impessoal ('Deve haver').",
-              "C) Correta: com 'mais de um', o verbo concorda normalmente no singular ('acertou').",
-              "D) Incorreta: 'haver' no sentido de existir fica no singular ('Houve ocorrências')."
-            ]
-          },
-          {
-            numero: 5,
-            disciplina: "Língua Portuguesa",
-            enunciado: "No trecho 'A lei seca, embora exija disciplina diária, garante segurança na prova', a oração intercalada exprime ideia de:",
-            alternativas: [
-              "A) Finalidade",
-              "B) Concessão",
-              "C) Proporção",
-              "D) Condição"
-            ],
-            correta: 1,
-            explicacoesAlternativas: [
-              "A) Incorreta: finalidade indicaria objetivo ('a fim de que').",
-              "B) Correta: 'embora' introduz oração adverbial concessiva.",
-              "C) Incorreta: proporção indicaria relação simultânea ('à medida que').",
-              "D) Incorreta: condição indicaria hipótese ('se', 'caso')."
-            ]
-          }
-        ]
-      },
-      {
+{
         id: "sim-missao-pmpe-v4-60",
         titulo: "2.º Simulado Missão PMPE v4 — Soldado (60Q)",
         questoes: [
@@ -5438,6 +5586,30 @@ Retorne APENAS um JSON válido no formato:
     let redacaoCorrigindo = false;
     let redacaoErroMsg = "";
     let redacaoResultadoAtual = null;
+    let exGerandoAssunto = null;
+    let exGeracaoErro = "";
+    let exHistoricoAbertoId = null;
+    let simHistoricoAbertoId = null;
+    let pendingPromotionRank = null;
+    let fireworksAnimFrameId = null;
+    let battleRoomsCache = {};
+    let battleActiveRoomId = null;
+    let battlePollTimer = null;
+    let battleTickTimer = null;
+    let battleFormMode = "batalha15"; // "batalha15" | "gratis5" | "simulado_grupo"
+    let battleFormNome = "";
+    let battleFormAposta = 50;
+    let battleFormTempoMin = 2;
+    let battleFormQtd = 15;
+    let battleFormMaxPlayers = 2;
+    let battleFormDisciplinas = ["ALL"];
+    let battleCreatingOrStarting = false;
+    let battleErrorMsg = "";
+    let battleChatMinimized = false;
+    let battleChatBlocked = false;
+    let battleChatDraft = "";
+    let battleCurrentQIdx = 0;
+    let battleHistoricoAbertoId = null;
     let cloudSyncTimer = null;
     let supportModalOpen = false;
     let supportFeedbackMsg = "";
@@ -5531,6 +5703,7 @@ Retorne APENAS um JSON válido no formato:
         supportFeedbackMsg = "";
         supportFeedbackErr = "";
         renderFloatingSupportWidget();
+      if (typeof renderBattleFloatingChat === 'function') renderBattleFloatingChat();
       };
       document.body.appendChild(fab);
 
@@ -5591,6 +5764,7 @@ Retorne APENAS um JSON válido no formato:
       document.getElementById("btnCloseSupportPop").onclick = () => {
         supportModalOpen = false;
         renderFloatingSupportWidget();
+      if (typeof renderBattleFloatingChat === 'function') renderBattleFloatingChat();
       };
 
       document.getElementById("btnEnviarSuporte").onclick = async () => {
@@ -5603,6 +5777,7 @@ Retorne APENAS um JSON válido no formato:
         if (!mensagem) {
           supportFeedbackErr = "Escreva sua mensagem antes de enviar.";
           renderFloatingSupportWidget();
+      if (typeof renderBattleFloatingChat === 'function') renderBattleFloatingChat();
           return;
         }
 
@@ -5624,6 +5799,7 @@ Retorne APENAS um JSON válido no formato:
         supportFeedbackMsg = "Mensagem enviada! O Mestre/Admin já pode visualizar.";
         persistAll("Mensagem enviada ao suporte");
         renderFloatingSupportWidget();
+      if (typeof renderBattleFloatingChat === 'function') renderBattleFloatingChat();
         await syncNow(true);
       };
     }
@@ -6025,6 +6201,239 @@ Retorne APENAS um JSON válido no formato:
       return root.usuarios[key].workspace;
     }
 
+
+    // =========================================================================
+    // SISTEMA DE PATENTES / CARGOS PMPE (COMEÇANDO POR PRAÇA) + FOGOS + ARSENAL
+    // =========================================================================
+    const PMPE_RANKS = [
+      { id: "praca", nome: "Praça (Aluno-Soldado)", sigla: "AL SD PM", minXP: 0, tipo: "praca", divisas: 0, cor: "#cd7f32", lema: "Início da jornada rumo à farda da PMPE!" },
+      { id: "soldado", nome: "Soldado PM", sigla: "SD PM", minXP: 100, tipo: "praca", divisas: 1, cor: "#f59e0b", lema: "Na linha de frente da preservação da ordem pública." },
+      { id: "cabo", nome: "Cabo PM", sigla: "CB PM", minXP: 250, tipo: "praca", divisas: 2, cor: "#f59e0b", lema: "Disciplina operacional consolidada no pelotão." },
+      { id: "3sgt", nome: "3º Sargento PM", sigla: "3º SGT PM", minXP: 450, tipo: "praca", divisas: 3, cor: "#fbbf24", lema: "Liderança tática e domínio do edital AOCP." },
+      { id: "2sgt", nome: "2º Sargento PM", sigla: "2º SGT PM", minXP: 700, tipo: "praca", divisas: 4, cor: "#fbbf24", lema: "Constância de aço nas questões e na Lei Seca." },
+      { id: "1sgt", nome: "1º Sargento PM", sigla: "1º SGT PM", minXP: 1000, tipo: "praca", divisas: 5, cor: "#fde047", lema: "Referência técnica do batalhão de estudos." },
+      { id: "subten", nome: "Subtenente PM", sigla: "SUBTEN PM", minXP: 1400, tipo: "subten", divisas: 1, cor: "#fde047", lema: "Topo das Praças — prontidão máxima para a prova." },
+      { id: "aspirante", nome: "Aspirante-a-Oficial", sigla: "ASP OF PM", minXP: 1900, tipo: "aspirante", estrelas: 1, cor: "#f59e0b", lema: "Praça Especial em ascensão ao Oficialato." },
+      { id: "2ten", nome: "2º Tenente PM", sigla: "2º TEN PM", minXP: 2500, tipo: "oficial_sub", estrelas: 1, cor: "#cbd5e1", lema: "Oficial subalterno de alto rendimento." },
+      { id: "1ten", nome: "1º Tenente PM", sigla: "1º TEN PM", minXP: 3200, tipo: "oficial_sub", estrelas: 2, cor: "#e2e8f0", lema: "Comando firme e precisão cirúrgica na banca AOCP." },
+      { id: "capitao", nome: "Capitão PM", sigla: "CAP PM", minXP: 4000, tipo: "oficial_int", estrelas: 3, cor: "#f8fafc", lema: "Oficial intermediário — domínio total das disciplinas." },
+      { id: "major", nome: "Major PM", sigla: "MAJ PM", minXP: 5000, tipo: "oficial_sup", estrelasDouradas: 1, estrelasPrata: 2, cor: "#fbbf24", lema: "Oficial Superior — preparação nível primeiros colocados." },
+      { id: "tencel", nome: "Tenente-Coronel PM", sigla: "TC PM", minXP: 6200, tipo: "oficial_sup", estrelasDouradas: 2, estrelasPrata: 1, cor: "#f59e0b", lema: "Estrategista implacável — rumo ao topo da PMPE." },
+      { id: "coronel", nome: "Coronel PMPE", sigla: "CEL PM", minXP: 7500, tipo: "oficial_sup", estrelasDouradas: 3, estrelasPrata: 0, cor: "#fde047", lema: "Patente Máxima da PMPE — lenda da aprovação!" }
+    ];
+
+    const ARSENAL_ITEMS = [
+      { id: "titulo_caveira", tipo: "titulo", nome: "💀 Caveira de Aço", custo: 150, desc: "Exibe o título tático no seu perfil e no Ranking do Pelotão." },
+      { id: "titulo_leiseca", tipo: "titulo", nome: "⚖️ Mestre da Lei Seca", custo: 250, desc: "Destaque para especialistas em CF/88 e Legislação Extravagante." },
+      { id: "titulo_leao", tipo: "titulo", nome: "🦁 Leão do Norte", custo: 400, desc: "Honraria pernambucana de elite no Ranking." },
+      { id: "titulo_elite", tipo: "titulo", nome: "🏆 Elite AOCP", custo: 600, desc: "Selo máximo de precisão nas provas da banca Instituto AOCP." },
+      { id: "borda_esmeralda", tipo: "borda", nome: "🟢 Aura Operacional Esmeralda", custo: 200, desc: "Aplica brilho esmeralda tático no seu card de destaque." },
+      { id: "borda_ouro", tipo: "borda", nome: "🌟 Aura Comandante Ouro", custo: 500, desc: "Aplica moldura dourada de alta patente no seu perfil." }
+    ];
+
+    function getRankByXP(xp) {
+      const val = Math.max(0, Number(xp) || 0);
+      let idx = 0;
+      for (let i = 0; i < PMPE_RANKS.length; i++) {
+        if (val >= PMPE_RANKS[i].minXP) idx = i;
+      }
+      const current = PMPE_RANKS[idx];
+      const next = PMPE_RANKS[idx + 1] || null;
+      const span = next ? Math.max(1, next.minXP - current.minXP) : 1;
+      const pct = next ? Math.min(100, Math.round(((val - current.minXP) / span) * 100)) : 100;
+      return { index: idx, current, next, pct, faltamXP: next ? Math.max(0, next.minXP - val) : 0 };
+    }
+
+    function renderRankEmblemSvg(rank, size = 44) {
+      const w = size;
+      const h = Math.round(size * 1.15);
+      let inner = "";
+      if (rank.tipo === "praca") {
+        if (rank.divisas === 0) {
+          inner = `<circle cx="32" cy="36" r="10" fill="none" stroke="${rank.cor}" stroke-width="3.5"/><text x="32" y="40" text-anchor="middle" fill="${rank.cor}" font-size="11" font-weight="900" font-family="Inter,sans-serif">P</text>`;
+        } else {
+          const n = rank.divisas;
+          const startY = 48 - (n - 1) * 6;
+          for (let i = 0; i < n; i++) {
+            const y = startY + i * 6;
+            inner += `<polyline points="14,${y + 6} 32,${y - 4} 50,${y + 6}" fill="none" stroke="${rank.cor}" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>`;
+          }
+        }
+      } else if (rank.tipo === "subten") {
+        inner = `<polygon points="32,16 50,48 14,48" fill="none" stroke="${rank.cor}" stroke-width="4.5" stroke-linejoin="round"/>`;
+      } else if (rank.tipo === "aspirante") {
+        inner = `<polygon points="32,16 36,28 49,28 38,36 42,49 32,41 22,49 26,36 15,28 28,28" fill="${rank.cor}" stroke="#fef3c7" stroke-width="1.5"/>`;
+      } else if (rank.tipo === "oficial_sub" || rank.tipo === "oficial_int") {
+        const count = rank.estrelas || 1;
+        const ys = count === 1 ? [36] : (count === 2 ? [26, 46] : [20, 36, 52]);
+        ys.forEach(cy => {
+          inner += `<polygon points="32,${cy-7} 34.5,${cy-2} 40,${cy-2} 35.5,${cy+1.5} 37,${cy+7} 32,${cy+3.5} 27,${cy+7} 28.5,${cy+1.5} 24,${cy-2} 29.5,${cy-2}" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1"/>`;
+        });
+      } else if (rank.tipo === "oficial_sup") {
+        const d = rank.estrelasDouradas || 1;
+        const p = rank.estrelasPrata || 0;
+        const total = d + p;
+        const ys = total === 3 ? [20, 36, 52] : [26, 46];
+        for (let i = 0; i < total; i++) {
+          const cy = ys[i];
+          const isGold = i < d;
+          const fill = isGold ? "#fbbf24" : "#e2e8f0";
+          const stroke = isGold ? "#fef08a" : "#94a3b8";
+          inner += `<polygon points="32,${cy-7} 34.5,${cy-2} 40,${cy-2} 35.5,${cy+1.5} 37,${cy+7} 32,${cy+3.5} 27,${cy+7} 28.5,${cy+1.5} 24,${cy-2} 29.5,${cy-2}" fill="${fill}" stroke="${stroke}" stroke-width="1.2"/>`;
+        }
+      }
+      return `
+        <svg width="${w}" height="${h}" viewBox="0 0 64 72" xmlns="http://www.w3.org/2000/svg" style="display:inline-block; vertical-align:middle; flex-shrink:0;">
+          <defs>
+            <linearGradient id="shield_${rank.id}" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#1e293b"/>
+              <stop offset="100%" stop-color="#090f1f"/>
+            </linearGradient>
+          </defs>
+          <path d="M8,8 L56,8 L56,42 C56,56 44,64 32,68 C20,64 8,56 8,42 Z" fill="url(#shield_${rank.id})" stroke="${rank.cor}" stroke-width="3"/>
+          <path d="M13,13 L51,13 L51,41 C51,52 41,59 32,62 C23,59 13,52 13,41 Z" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="1"/>
+          ${inner}
+        </svg>
+      `;
+    }
+
+    function computeUserMedals(ws, perf) {
+      const medals = [];
+      if (perf.totalQuestoesAvaliadas >= 10) medals.push({ icon: "🎖️", nome: "Batismo de Fogo", desc: "10+ questões corrigidas" });
+      if (perf.totalQuestoesAvaliadas >= 50) medals.push({ icon: "🔥", nome: "Maratonista AOCP", desc: "50+ questões avaliadas" });
+      if (Number(perf.rendimento) >= 80 && perf.totalQuestoesAvaliadas >= 10) medals.push({ icon: "🎯", nome: "Atirador de Elite", desc: "80%+ de aproveitamento geral" });
+      if ((ws.redacoesHistorico || []).some(r => Number(r.notaFinal) >= 32)) medals.push({ icon: "✒️", nome: "Pena de Ouro", desc: "32+ pontos na Redação IA" });
+      if (perf.totalXP >= 1900) medals.push({ icon: "⭐", nome: "Espada do Oficialato", desc: "Alcançou Aspirante-a-Oficial" });
+      return medals;
+    }
+
+    function getAvailableCoins(ws, totalXP) {
+      const gastos = Number(ws.pontosGastos || 0);
+      return Math.max(0, totalXP - gastos);
+    }
+
+    function checkAndTriggerPromotion(ws, displayName) {
+      if (!ws) return;
+      const perf = computeUserPerformance(ws);
+      const rInfo = getRankByXP(perf.totalXP);
+      if (typeof ws.ultimaPatenteIdx !== "number") {
+        ws.ultimaPatenteIdx = rInfo.index;
+        return;
+      }
+      if (rInfo.index > ws.ultimaPatenteIdx) {
+        ws.ultimaPatenteIdx = rInfo.index;
+        pendingPromotionRank = { rank: rInfo.current, xp: perf.totalXP, displayName };
+        persistAll(`Promoção concedida: ${rInfo.current.nome}`);
+        showPromotionOverlay(pendingPromotionRank);
+      }
+    }
+
+    function stopFireworksAnimation() {
+      if (fireworksAnimFrameId) {
+        cancelAnimationFrame(fireworksAnimFrameId);
+        fireworksAnimFrameId = null;
+      }
+    }
+
+    function startFireworksCanvas() {
+      stopFireworksAnimation();
+      const canvas = document.getElementById("fireworksPromoCanvas");
+      if (!canvas) return;
+      const ctx = canvas.getContext("2d");
+      const resize = () => {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+      };
+      resize();
+      const colors = ["#f59e0b", "#fde047", "#10e0a0", "#38bdf8", "#f97316", "#ffffff", "#ef4444"];
+      const particles = [];
+      const spawnBurst = (cx, cy) => {
+        const count = 48;
+        for (let i = 0; i < count; i++) {
+          const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.25;
+          const speed = 2.2 + Math.random() * 5.2;
+          particles.push({
+            x: cx, y: cy,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed,
+            life: 1,
+            decay: 0.012 + Math.random() * 0.015,
+            color: colors[Math.floor(Math.random() * colors.length)],
+            size: 2 + Math.random() * 3
+          });
+        }
+      };
+      spawnBurst(canvas.width * 0.25, canvas.height * 0.3);
+      spawnBurst(canvas.width * 0.75, canvas.height * 0.28);
+      spawnBurst(canvas.width * 0.5, canvas.height * 0.22);
+
+      let tick = 0;
+      const loop = () => {
+        if (!document.getElementById("fireworksPromoCanvas")) {
+          stopFireworksAnimation();
+          return;
+        }
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        tick++;
+        if (tick % 38 === 0) {
+          spawnBurst(canvas.width * (0.15 + Math.random() * 0.7), canvas.height * (0.15 + Math.random() * 0.45));
+        }
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const p = particles[i];
+          p.x += p.vx;
+          p.y += p.vy;
+          p.vy += 0.06;
+          p.vx *= 0.985;
+          p.life -= p.decay;
+          if (p.life <= 0) {
+            particles.splice(i, 1);
+            continue;
+          }
+          ctx.globalAlpha = Math.max(0, p.life);
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+        fireworksAnimFrameId = requestAnimationFrame(loop);
+      };
+      fireworksAnimFrameId = requestAnimationFrame(loop);
+    }
+
+    function showPromotionOverlay(promoData) {
+      if (!promoData || !promoData.rank) return;
+      const old = document.getElementById("promoOverlayRoot");
+      if (old) old.remove();
+      const wrap = document.createElement("div");
+      wrap.id = "promoOverlayRoot";
+      wrap.innerHTML = `
+        <canvas id="fireworksPromoCanvas"></canvas>
+        <div class="promo-overlay">
+          <div class="promo-card">
+            <div class="timer-kicker" style="display:inline-block; border-left:none; padding:0; margin-bottom:6px;">🎆 PROMOÇÃO DE CARREIRA • PMPE 🎆</div>
+            <h2 style="font-size:1.55rem; font-weight:900; color:#ffffff; margin:0;">PARABÉNS, ${promoData.displayName || "GUERREIRO(A)"}!</h2>
+            <div class="sub" style="color:#fde68a; font-weight:700;">Você foi promovido(a) à nova patente:</div>
+            <div class="promo-emblem-glow">
+              ${renderRankEmblemSvg(promoData.rank, 92)}
+            </div>
+            <div style="font-size:1.45rem; font-weight:900; color:#fbbf24; letter-spacing:0.03em;">${promoData.rank.nome}</div>
+            <div class="save-badge cloud-ok" style="margin-top:8px;">${promoData.rank.sigla} • ${promoData.xp} XP</div>
+            <p style="font-size:0.88rem; color:#e2e8f0; margin:12px 0 18px 0;">"${promoData.rank.lema}"</p>
+            <button type="button" class="hero-farda-btn" id="btnFecharPromocao" style="margin-top:0;">🎖️ CONTINUAR MISSÃO (QAP!)</button>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(wrap);
+      startFireworksCanvas();
+      document.getElementById("btnFecharPromocao").onclick = () => {
+        stopFireworksAnimation();
+        pendingPromotionRank = null;
+        wrap.remove();
+      };
+    }
+
+
     function computeUserPerformance(ws) {
       if (!ws) return { totalAcertos: 0, totalQuestoesAvaliadas: 0, totalTentativas: 0, rendimento: "0.0", tempoTotalSegundos: 0, totalXP: 0, exerciciosConcluidos: 0 };
       let totalAcertos = 0, totalQuestoesAvaliadas = 0, totalTentativas = 0, tempoTotalSegundos = 0;
@@ -6046,8 +6455,12 @@ Retorne APENAS um JSON válido no formato:
       const rendimento = somaTotal > 0
         ? ((somaAcertos / somaTotal) * 100).toFixed(1)
         : "0.0";
-      const totalXP = (totalAcertos * 10) + (exAcertos * 5) + (totalTentativas * 25) + ((ws.exerciciosHistorico || []).length * 10) + (ws.xpBonus || 0);
-      return { totalAcertos: somaAcertos, totalQuestoesAvaliadas: somaTotal, totalTentativas, rendimento, tempoTotalSegundos, totalXP, exerciciosConcluidos: (ws.exerciciosHistorico || []).length };
+      let redacaoXP = 0;
+      (ws.redacoesHistorico || []).forEach(r => {
+        redacaoXP += 40 + Math.round(Number(r.notaFinal || 0));
+      });
+      const totalXP = (totalAcertos * 10) + (exAcertos * 5) + (totalTentativas * 25) + ((ws.exerciciosHistorico || []).length * 10) + redacaoXP + (ws.xpBonus || 0);
+      return { totalAcertos: somaAcertos, totalQuestoesAvaliadas: somaTotal, totalTentativas, rendimento, tempoTotalSegundos, totalXP, exerciciosConcluidos: (ws.exerciciosHistorico || []).length, redacoesCount: (ws.redacoesHistorico || []).length };
     }
 
     function persistAll(label = "Salvo automaticamente") {
@@ -6105,7 +6518,30 @@ Retorne APENAS um JSON válido no formato:
       simState.simuladoIniciado = false;
       ws.tentativaVisualizadaId = nova.id;
       pendingFinishConfirm = false;
+      if (!Array.isArray(ws.simuladosHistorico)) ws.simuladosHistorico = [];
+      ws.simuladosHistorico.push({
+        id: `simh_${nova.id}`,
+        simId: sim.id,
+        titulo: sim.titulo,
+        rotulo: nova.rotulo,
+        dataHora: nova.dataHora,
+        acertos: sc.acertos,
+        erros: sc.erros,
+        emBranco: sc.emBranco,
+        total: sc.total,
+        tempoSegundos: nova.tempoSegundos,
+        resumoQuestoes: (sim.questoes || []).map(q => ({
+          numero: q.numero,
+          disciplina: q.disciplina,
+          enunciado: q.enunciado,
+          alternativas: q.alternativas,
+          marcada: simState.respostas[q.numero],
+          correta: q.correta,
+          explicacoesAlternativas: q.explicacoesAlternativas || []
+        }))
+      });
       persistAll(`${displayName}: ${nova.rotulo} salvo`);
+      checkAndTriggerPromotion(ws, displayName);
       renderAll();
     }
 
@@ -7088,7 +7524,8 @@ function renderFirstLoginGateView(ws, displayName) {
       });
     }
 
-    function getAllExerciseTables() {
+    function getAllExerciseTables(wsArg) {
+      const ws = wsArg || getWorkspace();
       const padrao = Array.isArray(DEFAULT_EXERCICIOS_PADRAO) ? DEFAULT_EXERCICIOS_PADRAO : [];
       const custom = (Array.isArray(root.exerciciosGlobais) ? root.exerciciosGlobais : []).map(g => ({
         id: g.id,
@@ -7098,7 +7535,93 @@ function renderFirstLoginGateView(ws, displayName) {
         questoes: g.questoes || [],
         isCustom: true
       }));
-      return [...padrao, ...custom];
+      const iaUser = (ws && Array.isArray(ws.exerciciosIATabelas) ? ws.exerciciosIATabelas : []).map(g => ({
+        id: g.id,
+        assunto: g.assunto,
+        disciplina: g.disciplina || (EDITAL_PMPE_COMPLETO.find(e => e.assunto === g.assunto)?.disciplina) || "IA",
+        titulo: g.titulo,
+        questoes: g.questoes || [],
+        isAI: true
+      }));
+      return [...padrao, ...custom, ...iaUser];
+    }
+
+    function renderResumoGabaritoLimpo(resumoQuestoes, titulo, subtitulo, closeBtnId) {
+      return `
+        <div class="hist-summary-modal anim-pop">
+          <div class="row-controls">
+            <div>
+              <strong class="text-white text-base">📋 Resumo do Gabarito Comentado — ${titulo}</strong>
+              <div class="sub">${subtitulo} • Exibindo apenas as questões e o gabarito comentado.</div>
+            </div>
+            <button type="button" class="danger" id="${closeBtnId}">✕ Fechar Resumo</button>
+          </div>
+          ${(resumoQuestoes || []).map(q => {
+            const acertou = q.marcada === q.correta;
+            const emBranco = q.marcada === undefined || q.marcada === null;
+            const letraMarcada = emBranco ? "Em branco" : (["A", "B", "C", "D", "E"][q.marcada] || q.marcada);
+            const letraCorreta = ["A", "B", "C", "D", "E"][q.correta] || q.correta;
+            return `
+              <div class="user-item-card" style="border-left:4px solid ${acertou ? "#10b981" : "#ef4444"};">
+                <div class="q-meta">
+                  <span>Questão ${q.numero} • ${q.disciplina || ""}</span>
+                  <span>${acertou ? "✅ Acertou" : (emBranco ? "⚪ Em branco" : "❌ Errou")} (Marcou: ${letraMarcada} | Gabarito: ${letraCorreta})</span>
+                </div>
+                <div class="q-enunciado" style="margin-bottom:10px;">${formatarAlternativa(q.enunciado)}</div>
+                <div class="explanation-box" style="margin-top:8px;">
+                  <h3>Gabarito Comentado (Acertos e Erros)</h3>
+                  ${(q.explicacoesAlternativas || []).map((exp, idx) => `
+                    <div class="alt-exp-item ${idx === q.correta ? "is-right" : "is-wrong"}">${formatarAlternativa(exp)}</div>
+                  `).join("")}
+                </div>
+              </div>
+            `;
+          }).join("")}
+        </div>
+      `;
+    }
+
+    async function gerarMais10QuestoesIATabela(ws, assuntoFoco) {
+      if (!assuntoFoco || exGerandoAssunto) return;
+      const hasApiKey = Boolean(root.aiConfig && root.aiConfig.apiKey && root.aiConfig.apiKey.trim());
+      if (!hasApiKey) {
+        exGeracaoErro = "Configure a chave da API Gemini em Painel Mestre → Motor IA para gerar +10 questões com IA.";
+        renderAll();
+        return;
+      }
+      exGerandoAssunto = assuntoFoco;
+      exGeracaoErro = "";
+      renderAll();
+      try {
+        const allTables = getAllExerciseTables(ws);
+        const tabelasAssunto = allTables.filter(t => t.assunto === assuntoFoco);
+        const existingEnuns = tabelasAssunto.flatMap(t => (t.questoes || []).map(q => q.enunciado));
+        const disc = (EDITAL_PMPE_COMPLETO.find(e => e.assunto === assuntoFoco)?.disciplina) || assuntoFoco;
+        const novasQuestoes = await generateQuestionsWithAI(assuntoFoco, 10, existingEnuns, disc);
+        if (!novasQuestoes || novasQuestoes.length === 0) {
+          throw new Error("A IA não retornou questões válidas. Tente novamente.");
+        }
+        if (!Array.isArray(ws.exerciciosIATabelas)) ws.exerciciosIATabelas = [];
+        const nextNum = tabelasAssunto.length + 1;
+        const newId = `ex_ia_${Date.now()}`;
+        ws.exerciciosIATabelas.push({
+          id: newId,
+          assunto: assuntoFoco,
+          disciplina: disc,
+          titulo: `Tabela ${nextNum} — ${assuntoFoco} (IA)`,
+          questoes: novasQuestoes,
+          isAI: true,
+          criadaEm: new Date().toLocaleString("pt-BR")
+        });
+        expandedExercicioAssunto = assuntoFoco;
+        selectedBatchId = newId;
+        persistAll(`IA gerou +10 questões inéditas de ${assuntoFoco}`);
+      } catch (err) {
+        exGeracaoErro = (err && err.message) ? err.message : "Erro ao gerar questões com IA.";
+      } finally {
+        exGerandoAssunto = null;
+        renderAll();
+      }
     }
 
     function renderQuestoesCronogramaView(ws, displayName) {
@@ -7106,13 +7629,68 @@ function renderFirstLoginGateView(ws, displayName) {
       if (!ws.cronograma.exerciciosProgresso || typeof ws.cronograma.exerciciosProgresso !== "object") {
         ws.cronograma.exerciciosProgresso = {};
       }
+      if (!Array.isArray(ws.exerciciosHistorico)) ws.exerciciosHistorico = [];
 
-      const allTables = getAllExerciseTables();
+      const allTables = getAllExerciseTables(ws);
       const semAtual = ws.cronograma.semanas.find(s => s.numero === ws.cronograma.semanaSelecionada) || ws.cronograma.semanas[0];
       const assuntosSemana = [...new Set((semAtual.dias || []).filter(d => !d.isDomingo && d.assuntoFoco).map(d => d.assuntoFoco))];
       const todosAssuntos = [...new Set([...EDITAL_PMPE_COMPLETO.map(e => e.assunto), ...allTables.map(t => t.assunto)])];
 
-      // Se uma bateria/tabela específica estiver aberta, exibe a tela de resolução daquela tabela de 10 questões
+      const buildExHistoricoPanel = () => {
+        const histList = ws.exerciciosHistorico.slice().reverse();
+        const itemAberto = exHistoricoAbertoId ? ws.exerciciosHistorico.find(h => h.id === exHistoricoAbertoId) : null;
+        return `
+          <div class="panel" style="margin-top:16px;">
+            <strong class="text-white text-base">🗂️ Histórico de Exercícios Corrigidos (${histList.length})</strong>
+            <div class="sub">Fica salvo na sua conta (${displayName}) o resumo de cada tabela corrigida com apenas as questões e o gabarito comentado.</div>
+            ${histList.length === 0 ? `<div class="sub" style="margin-top:8px;">Nenhum exercício corrigido ainda. Corrija uma tabela acima para salvar aqui!</div>` : histList.map(h => `
+              <div class="history-card">
+                <div>
+                  <strong class="text-white">${h.titulo}</strong>
+                  <div class="sub">${h.dataHora} • <strong style="color:#10e0a0;">${h.acertos}/${h.total} acertos</strong> • ${h.erros} erros • ${h.emBranco} em branco</div>
+                </div>
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                  <button type="button" class="warn" data-ver-ex-hist="${h.id}">📋 Ver Resumo / Gabarito</button>
+                  <button type="button" class="danger" data-del-ex-hist="${h.id}">Excluir</button>
+                </div>
+              </div>
+            `).join("")}
+            ${itemAberto ? renderResumoGabaritoLimpo(
+              itemAberto.resumoQuestoes || (allTables.find(t => t.id === itemAberto.batchId)?.questoes || []).map(q => ({ ...q, marcada: null })),
+              itemAberto.titulo,
+              `${itemAberto.dataHora} • ${itemAberto.acertos}/${itemAberto.total} acertos`,
+              "btnFecharExHistResumo"
+            ) : ""}
+          </div>
+        `;
+      };
+
+      const bindExHistoricoEvents = () => {
+        mainContent.querySelectorAll("[data-ver-ex-hist]").forEach(btn => {
+          btn.onclick = () => {
+            exHistoricoAbertoId = btn.getAttribute("data-ver-ex-hist");
+            renderAll();
+          };
+        });
+        mainContent.querySelectorAll("[data-del-ex-hist]").forEach(btn => {
+          btn.onclick = () => {
+            const id = btn.getAttribute("data-del-ex-hist");
+            ws.exerciciosHistorico = ws.exerciciosHistorico.filter(h => h.id !== id);
+            if (exHistoricoAbertoId === id) exHistoricoAbertoId = null;
+            persistAll("Registro de exercício removido");
+            renderAll();
+          };
+        });
+        const btnFechar = document.getElementById("btnFecharExHistResumo");
+        if (btnFechar) {
+          btnFechar.onclick = () => {
+            exHistoricoAbertoId = null;
+            renderAll();
+          };
+        }
+      };
+
+      // Se uma bateria/tabela específica estiver aberta, exibe a tela de resolução daquela tabela
       const activeTable = selectedBatchId ? allTables.find(t => t.id === selectedBatchId) : null;
       if (activeTable) {
         if (!ws.cronograma.exerciciosProgresso[activeTable.id] || typeof ws.cronograma.exerciciosProgresso[activeTable.id] !== "object") {
@@ -7126,7 +7704,7 @@ function renderFirstLoginGateView(ws, displayName) {
         const tabelasDoMesmoAssunto = allTables.filter(t => t.assunto === activeTable.assunto);
         const pillsMesmoAssunto = tabelasDoMesmoAssunto.map((t, idx) => `
           <button type="button" class="attempt-pill ${t.id === activeTable.id ? "active" : ""}" data-open-table="${t.id}">
-            ${t.isCustom ? "⭐ " : ""}Tabela ${idx + 1} (${(t.questoes || []).length}Q)
+            ${t.isAI ? "🤖 " : (t.isCustom ? "⭐ " : "")}Tabela ${idx + 1} (${(t.questoes || []).length}Q)
           </button>
         `).join("");
 
@@ -7165,6 +7743,8 @@ function renderFirstLoginGateView(ws, displayName) {
           `;
         }).join("");
 
+        const isGerandoEste = exGerandoAssunto === activeTable.assunto;
+
         mainContent.innerHTML = `
           <div class="panel" style="border-color:#f59e0b;">
             <div class="row-controls">
@@ -7173,7 +7753,11 @@ function renderFirstLoginGateView(ws, displayName) {
                 <div><strong class="text-white text-base">📘 ${activeTable.assunto} — ${activeTable.titulo}</strong></div>
                 <div class="sub">${questoes.length} questões gabaritadas e comentadas (alternativa por alternativa) • Candidato: ${displayName}</div>
               </div>
+              <button type="button" class="primary" id="btnGerarMais10TabelaAtual" ${exGerandoAssunto ? "disabled" : ""}>
+                ${isGerandoEste ? "⏳ Gerando +10 com IA..." : "🤖 Gerar +10 Questões com IA"}
+              </button>
             </div>
+            ${exGeracaoErro ? `<div class="msg-err">${exGeracaoErro}</div>` : ""}
             <div class="history-strip">
               <span class="sub">Tabelas deste assunto:</span>
               ${pillsMesmoAssunto}
@@ -7196,6 +7780,7 @@ function renderFirstLoginGateView(ws, displayName) {
               <button type="button" id="btnRefazerBateriaBottom">Refazer Tabela</button>
             </div>
           </div>
+          ${buildExHistoricoPanel()}
         `;
 
         const voltar = () => {
@@ -7205,6 +7790,9 @@ function renderFirstLoginGateView(ws, displayName) {
         };
         document.getElementById("btnVoltarBlocosAssuntos").onclick = voltar;
         document.getElementById("btnVoltarBlocosAssuntosBottom").onclick = voltar;
+
+        const btnGerarAtual = document.getElementById("btnGerarMais10TabelaAtual");
+        if (btnGerarAtual) btnGerarAtual.onclick = () => gerarMais10QuestoesIATabela(ws, activeTable.assunto);
 
         mainContent.querySelectorAll("[data-open-table]").forEach(btn => {
           btn.onclick = () => {
@@ -7227,18 +7815,29 @@ function renderFirstLoginGateView(ws, displayName) {
         const handleCorrigir = () => {
           prog.corrigido = true;
           const scNow = computeScore(questoes, prog.respostas);
-          if (!Array.isArray(ws.exerciciosHistorico)) ws.exerciciosHistorico = [];
+          const histId = `exh_${Date.now()}`;
           ws.exerciciosHistorico.push({
-            id: `exh_${Date.now()}`,
+            id: histId,
             batchId: activeTable.id,
+            assunto: activeTable.assunto,
             titulo: activeTable.titulo,
             acertos: scNow.acertos,
             erros: scNow.erros,
             emBranco: scNow.emBranco,
             total: scNow.total,
-            dataHora: new Date().toLocaleString("pt-BR")
+            dataHora: new Date().toLocaleString("pt-BR"),
+            resumoQuestoes: questoes.map(q => ({
+              numero: q.numero,
+              disciplina: q.disciplina,
+              enunciado: q.enunciado,
+              alternativas: q.alternativas,
+              marcada: prog.respostas[q.numero],
+              correta: q.correta,
+              explicacoesAlternativas: q.explicacoesAlternativas || []
+            }))
           });
           persistAll("Tabela corrigida e salva no Histórico");
+          checkAndTriggerPromotion(ws, displayName);
           renderAll();
         };
 
@@ -7254,10 +7853,11 @@ function renderFirstLoginGateView(ws, displayName) {
         document.getElementById("btnRefazerBateria").onclick = handleRefazer;
         document.getElementById("btnRefazerBateriaBottom").onclick = handleRefazer;
         bindCommentsEvents(mainContent);
+        bindExHistoricoEvents();
         return;
       }
 
-      // VISÃO PRINCIPAL: BLOCOS POR ASSUNTO (cada bloco contém Tabela 1, Tabela 2 e tabelas extras publicadas via JSON)
+      // VISÃO PRINCIPAL: BLOCOS POR ASSUNTO
       const disciplinas = [...new Set(EDITAL_PMPE_COMPLETO.map(e => e.disciplina))];
       const baseAssuntos = exerciciosViewMode === "todos" ? todosAssuntos : assuntosSemana;
       const termo = (exerciciosSearchTerm || "").trim().toLowerCase();
@@ -7279,6 +7879,7 @@ function renderFirstLoginGateView(ws, displayName) {
             const totalQAssunto = tabelas.reduce((acc, t) => acc + (t.questoes || []).length, 0);
             const isOpen = expandedExercicioAssunto === ass;
             const encAss = encodeURIComponent(ass);
+            const isGerandoEste = exGerandoAssunto === ass;
 
             const tabelasCardsHtml = tabelas.map((t, idx) => {
               const prog = ws.cronograma.exerciciosProgresso[t.id] || { respostas: {}, corrigido: false };
@@ -7292,7 +7893,7 @@ function renderFirstLoginGateView(ws, displayName) {
               return `
                 <div class="history-card" style="margin-top:8px; border-color:${prog.corrigido ? "#10b981" : "#1e293b"};">
                   <div>
-                    <strong class="text-white">${t.isCustom ? "⭐ " : ""}Tabela ${idx + 1} — ${t.titulo}</strong>
+                    <strong class="text-white">${t.isAI ? "🤖 " : (t.isCustom ? "⭐ " : "")}Tabela ${idx + 1} — ${t.titulo}</strong>
                     <div class="sub">${statusTxt} • Gabarito comentado alternativa por alternativa</div>
                   </div>
                   <button type="button" class="${prog.corrigido ? "success" : "warn"}" data-open-table="${t.id}">
@@ -7309,7 +7910,12 @@ function renderFirstLoginGateView(ws, displayName) {
                   <span>${tabelas.length} tabela(s) • ${totalQAssunto} questões ${isOpen ? "▼" : "▶"}</span>
                 </div>
                 ${isOpen ? `
-                  <div class="sub" style="margin-bottom:8px;">Escolha uma tabela abaixo para resolver. O Mestre/Admin pode adicionar mais tabelas neste bloco em <strong>Painel Mestre → Publicar por JSON</strong>.</div>
+                  <div class="row-controls" style="margin-bottom:8px;">
+                    <div class="sub">Escolha uma tabela abaixo ou clique no botão ao lado para a IA gerar mais 10 questões inéditas e comentadas deste assunto.</div>
+                    <button type="button" class="primary" data-gerar-ia-assunto="${encAss}" ${exGerandoAssunto ? "disabled" : ""}>
+                      ${isGerandoEste ? "⏳ Gerando +10 Questões com IA..." : "🤖 Gerar +10 Questões com IA"}
+                    </button>
+                  </div>
                   ${tabelasCardsHtml}
                 ` : ""}
               </div>
@@ -7321,7 +7927,7 @@ function renderFirstLoginGateView(ws, displayName) {
           <div class="row-controls">
             <div>
               <strong class="text-white text-base">${root.tabLabels.QUESTOES_CRONOGRAMA} — Blocos por Assunto (${displayName})</strong>
-              <div class="sub">Cada assunto possui <strong>2 tabelas padrão (10 questões cada = 20 questões únicas e comentadas)</strong> + tabelas extras publicadas pelo Admin via JSON.</div>
+              <div class="sub">Cada assunto possui <strong>2 tabelas padrão (10Q cada)</strong> + botão de IA para gerar <strong>+10 questões inéditas gabaritadas e comentadas</strong>.</div>
             </div>
             <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
               <button type="button" class="${exerciciosViewMode === "semana" ? "warn" : ""}" id="btnExSemana">Assuntos desta Semana (${assuntosSemana.length})</button>
@@ -7336,8 +7942,10 @@ function renderFirstLoginGateView(ws, displayName) {
             <input type="text" id="inputBuscaExAssunto" value="${(exerciciosSearchTerm || "").replace(/"/g, "&quot;")}" placeholder="Buscar bloco de exercícios por assunto (ex.: Crase, Tortura, Maria da Penha, Windows)..." style="flex:1; min-width:240px;" />
             ${exerciciosSearchTerm ? `<button type="button" id="btnLimparBuscaEx">Limpar</button>` : ""}
           </div>
+          ${exGeracaoErro ? `<div class="msg-err">${exGeracaoErro}</div>` : ""}
         </div>
         ${blocosHtml}
+        ${buildExHistoricoPanel()}
       `;
 
       document.getElementById("btnExSemana").onclick = () => {
@@ -7392,11 +8000,112 @@ function renderFirstLoginGateView(ws, displayName) {
           renderAll();
         };
       });
+
+      mainContent.querySelectorAll("[data-gerar-ia-assunto]").forEach(btn => {
+        btn.onclick = () => {
+          const ass = decodeURIComponent(btn.getAttribute("data-gerar-ia-assunto") || "");
+          gerarMais10QuestoesIATabela(ws, ass);
+        };
+      });
+
+      bindExHistoricoEvents();
     }
 
     function renderSimuladoView(ws, displayName) {
       const mainContent = document.getElementById("mainContent");
       const sim = ws.simulados.find(s => s.id === ws.abaAtivaId) || ws.simulados[0];
+
+      const appendSimuladosHistorico = () => {
+      // Painel de Histórico de Simulados Corrigidos (igual ao da Redação IA)
+      if (!Array.isArray(ws.simuladosHistorico)) ws.simuladosHistorico = [];
+      // Migração suave de tentativas anteriores que ainda não estavam em simuladosHistorico
+      const existingSimHistIds = new Set(ws.simuladosHistorico.map(h => h.id));
+      ws.simulados.forEach(sObj => {
+        const stObj = ws.estados[sObj.id];
+        if (!stObj || !Array.isArray(stObj.tentativas)) return;
+        stObj.tentativas.forEach(att => {
+          const hid = `simh_${att.id}`;
+          if (!existingSimHistIds.has(hid)) {
+            ws.simuladosHistorico.push({
+              id: hid,
+              simId: sObj.id,
+              titulo: sObj.titulo,
+              rotulo: att.rotulo,
+              dataHora: att.dataHora,
+              acertos: att.acertos,
+              erros: att.erros,
+              emBranco: att.emBranco,
+              total: att.total,
+              tempoSegundos: att.tempoSegundos || 0,
+              resumoQuestoes: (sObj.questoes || []).map(qObj => ({
+                numero: qObj.numero,
+                disciplina: qObj.disciplina,
+                enunciado: qObj.enunciado,
+                alternativas: qObj.alternativas,
+                marcada: (att.respostas || {})[qObj.numero],
+                correta: qObj.correta,
+                explicacoesAlternativas: qObj.explicacoesAlternativas || []
+              }))
+            });
+            existingSimHistIds.add(hid);
+          }
+        });
+      });
+
+      const simHistList = ws.simuladosHistorico.slice().reverse();
+      const simHistAberto = simHistoricoAbertoId ? ws.simuladosHistorico.find(h => h.id === simHistoricoAbertoId) : null;
+      const simHistDiv = document.createElement("div");
+      simHistDiv.className = "panel";
+      simHistDiv.style.marginTop = "16px";
+      simHistDiv.innerHTML = `
+        <strong class="text-white text-base">🗂️ Histórico de Simulados Corrigidos (${simHistList.length})</strong>
+        <div class="sub">Fica salvo na sua conta (${displayName}) o resumo de cada simulado finalizado com apenas as questões e o gabarito comentado.</div>
+        ${simHistList.length === 0 ? `<div class="sub" style="margin-top:8px;">Nenhum simulado finalizado ainda.</div>` : simHistList.map(h => `
+          <div class="history-card">
+            <div>
+              <strong class="text-white">${h.titulo} — ${h.rotulo}</strong>
+              <div class="sub">${h.dataHora} • Tempo: ${formatDuration(h.tempoSegundos || 0)} • <strong style="color:#10e0a0;">${h.acertos}/${h.total} acertos</strong> • ${h.erros} erros • ${h.emBranco} em branco</div>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button type="button" class="warn" data-ver-sim-hist="${h.id}">📋 Ver Resumo / Gabarito</button>
+              <button type="button" class="danger" data-del-sim-hist="${h.id}">Excluir</button>
+            </div>
+          </div>
+        `).join("")}
+        ${simHistAberto ? renderResumoGabaritoLimpo(
+          simHistAberto.resumoQuestoes || [],
+          `${simHistAberto.titulo} (${simHistAberto.rotulo})`,
+          `${simHistAberto.dataHora} • ${simHistAberto.acertos}/${simHistAberto.total} acertos`,
+          "btnFecharSimHistResumo"
+        ) : ""}
+      `;
+      mainContent.appendChild(simHistDiv);
+
+      simHistDiv.querySelectorAll("[data-ver-sim-hist]").forEach(btn => {
+        btn.onclick = () => {
+          simHistoricoAbertoId = btn.getAttribute("data-ver-sim-hist");
+          renderAll();
+        };
+      });
+      simHistDiv.querySelectorAll("[data-del-sim-hist]").forEach(btn => {
+        btn.onclick = () => {
+          const id = btn.getAttribute("data-del-sim-hist");
+          ws.simuladosHistorico = ws.simuladosHistorico.filter(h => h.id !== id);
+          if (simHistoricoAbertoId === id) simHistoricoAbertoId = null;
+          persistAll("Registro de simulado removido do histórico");
+          renderAll();
+        };
+      });
+      const btnFecharSimH = document.getElementById("btnFecharSimHistResumo");
+      if (btnFecharSimH) {
+        btnFecharSimH.onclick = () => {
+          simHistoricoAbertoId = null;
+          renderAll();
+        };
+      }
+      };
+
+
       if (!sim) return;
       ws.abaAtivaId = sim.id;
 
@@ -7475,6 +8184,7 @@ function renderFirstLoginGateView(ws, displayName) {
           persistAll("Simulado iniciado");
           renderAll();
         };
+        appendSimuladosHistorico();
         return;
       }
 
@@ -7715,22 +8425,33 @@ function renderFirstLoginGateView(ws, displayName) {
         persistAll("Novo simulado preparado");
         renderAll();
       };
+
+      appendSimuladosHistorico();
     }
 
     function renderClassificacaoView() {
       const mainContent = document.getElementById("mainContent");
       const activeKey = getActiveUserKey();
+      const wsAtivo = getWorkspace();
+      const activeDisplayName = root.usuarios[activeKey]?.apelido || "Candidato";
       const allKeys = Object.keys(root.usuarios);
+
       const ranking = allKeys.map(k => {
         const u = root.usuarios[k];
         ensureWorkspaceShape(u.workspace, k);
         const perf = computeUserPerformance(u.workspace);
+        const rInfo = getRankByXP(perf.totalXP);
+        const tituloEquip = u.workspace.tituloEquipado || "";
+        const bordaEquip = u.workspace.bordaEquipada || "";
         return {
           key: k,
           apelido: u.apelido,
           inicial: (u.apelido || "C").trim().charAt(0).toUpperCase(),
           isMaster: Boolean(u.isMaster),
           isAdmin: Boolean(u.isAdmin),
+          rankInfo: rInfo,
+          tituloEquip,
+          bordaEquip,
           ...perf
         };
       }).sort((a, b) => {
@@ -7740,16 +8461,24 @@ function renderFirstLoginGateView(ws, displayName) {
         return a.apelido.localeCompare(b.apelido);
       });
 
+      const myPerf = computeUserPerformance(wsAtivo);
+      const myRank = getRankByXP(myPerf.totalXP);
+      const myCoins = getAvailableCoins(wsAtivo, myPerf.totalXP);
+      const myMedals = computeUserMedals(wsAtivo, myPerf);
+      if (!Array.isArray(wsAtivo.arsenalComprados)) wsAtivo.arsenalComprados = [];
+
       const top3 = ranking.slice(0, 3);
       const podiumHtml = top3.map((item, idx) => {
         const pos = idx + 1;
-        const roleSub = item.isMaster ? "Mestre • Comando" : (item.isAdmin ? "Admin • Oficial" : "Soldado Aluno");
+        const borderStyle = item.bordaEquip === "borda_ouro"
+          ? "border-color:#fbbf24; box-shadow:0 0 24px rgba(251,191,36,0.35);"
+          : (item.bordaEquip === "borda_esmeralda" ? "border-color:#10e0a0; box-shadow:0 0 24px rgba(16,224,160,0.3);" : "");
         return `
-          <div class="podium-card pos-${pos}">
+          <div class="podium-card pos-${pos}" style="${borderStyle}">
             <div class="podium-rank">${pos}°</div>
-            <div class="podium-avatar">${item.inicial}</div>
+            <div style="margin-bottom:6px;">${renderRankEmblemSvg(item.rankInfo.current, 54)}</div>
             <div class="podium-name">${item.apelido}</div>
-            <div class="podium-sub">${roleSub}</div>
+            <div class="podium-sub">${item.rankInfo.current.nome}${item.tituloEquip ? ` • <span style="color:#fbbf24;">${item.tituloEquip}</span>` : ""}</div>
             <div class="podium-xp">${item.totalXP} XP</div>
           </div>
         `;
@@ -7761,22 +8490,88 @@ function renderFirstLoginGateView(ws, displayName) {
         return `
           <tr>
             <td style="font-family:'JetBrains Mono',monospace; font-weight:700; color:${pos <= 3 ? "#f59e0b" : "#94a3b8"};">#${pos}</td>
-            <td style="font-weight:700; color:#f8fafc;">${item.apelido}${isAtivo ? `<span class="rank-badge-ativo">ATIVO</span>` : ""}</td>
-            <td style="color:#94a3b8;">${item.isMaster ? "Comando" : (item.isAdmin ? "Oficial" : "Pelotão")}</td>
+            <td style="font-weight:700; color:#f8fafc;">
+              ${item.apelido}${isAtivo ? `<span class="rank-badge-ativo">ATIVO</span>` : ""}
+              ${item.tituloEquip ? `<span style="margin-left:6px; font-size:0.74rem; color:#fde68a;">${item.tituloEquip}</span>` : ""}
+            </td>
+            <td>
+              <span class="rank-chip">${renderRankEmblemSvg(item.rankInfo.current, 22)} ${item.rankInfo.current.sigla}</span>
+            </td>
             <td style="font-family:'JetBrains Mono',monospace; color:#e2e8f0;">${item.totalQuestoesAvaliadas}/${item.totalAcertos}</td>
             <td style="font-family:'JetBrains Mono',monospace; font-weight:700; color:#10e0a0;">${item.rendimento}%</td>
-            <td style="font-family:'JetBrains Mono',monospace; font-weight:800; color:#fbbf24;">${item.totalXP}</td>
+            <td style="font-family:'JetBrains Mono',monospace; font-weight:800; color:#fbbf24;">${item.totalXP} XP</td>
           </tr>
         `;
       }).join("");
 
+      const careerHtml = PMPE_RANKS.map((r, i) => {
+        const cls = i === myRank.index ? "current" : (i < myRank.index ? "unlocked" : "locked");
+        return `
+          <div class="career-step ${cls}">
+            ${renderRankEmblemSvg(r, 42)}
+            <div style="font-size:0.8rem; font-weight:800; color:#f8fafc; margin-top:6px;">${r.nome}</div>
+            <div style="font-family:'JetBrains Mono',monospace; font-size:0.72rem; color:${cls === "current" ? "#fbbf24" : "#94a3b8"};">${r.minXP} XP</div>
+            <div style="font-size:0.68rem; margin-top:4px; color:${cls === "current" ? "#10e0a0" : (cls === "unlocked" ? "#6ee7b7" : "#64748b")};">
+              ${cls === "current" ? "★ PATENTE ATUAL" : (cls === "unlocked" ? "✓ Conquistada" : "🔒 Bloqueada")}
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      const arsenalHtml = ARSENAL_ITEMS.map(it => {
+        const owned = wsAtivo.arsenalComprados.includes(it.id);
+        const equipped = (it.tipo === "titulo" && wsAtivo.tituloEquipado === it.nome) || (it.tipo === "borda" && wsAtivo.bordaEquipada === it.id);
+        return `
+          <div class="arsenal-card ${owned ? "owned" : ""} ${equipped ? "equipped" : ""}">
+            <div>
+              <strong class="text-white" style="font-size:0.9rem;">${it.nome}</strong>
+              <div class="sub">${it.desc}</div>
+            </div>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:6px;">
+              <span class="save-badge">${owned ? "Desbloqueado" : `${it.custo} pts`}</span>
+              ${owned
+                ? `<button type="button" class="${equipped ? "success" : "warn"}" data-equip-arsenal="${it.id}">${equipped ? "✓ Equipado" : "Equipar"}</button>`
+                : `<button type="button" class="primary" data-buy-arsenal="${it.id}" ${myCoins < it.custo ? "disabled" : ""}>Resgatar</button>`}
+            </div>
+          </div>
+        `;
+      }).join("");
+
       mainContent.innerHTML = `
+        <div class="panel" style="border-color:#f59e0b; background:linear-gradient(135deg, #0f172a 0%, #0b132b 100%);">
+          <div class="row-controls">
+            <div style="display:flex; align-items:center; gap:14px;">
+              ${renderRankEmblemSvg(myRank.current, 68)}
+              <div>
+                <div class="timer-kicker" style="margin-bottom:4px;">SUA PATENTE ATUAL NA PMPE</div>
+                <strong class="text-white" style="font-size:1.3rem;">${myRank.current.nome}</strong>
+                <div class="sub">${myRank.current.lema}</div>
+                <div class="sub" style="color:#fbbf24; font-weight:700; margin-top:4px;">
+                  XP Total: ${myPerf.totalXP} XP • Moedas Táticas disponíveis: ${myCoins} pts (gastar moedas nunca rebaixa sua patente!)
+                </div>
+              </div>
+            </div>
+            <button type="button" class="warn" id="btnCelebrarPatente">🎆 Celebrar Patente (Fogos)</button>
+          </div>
+          <div class="sub" style="display:flex; justify-content:space-between; margin-top:8px;">
+            <span>Progresso para ${myRank.next ? `<strong>${myRank.next.nome}</strong> (${myRank.next.minXP} XP)` : "<strong>Patente Máxima Alcançada!</strong>"}</span>
+            <span><strong>${myRank.pct}%</strong> ${myRank.next ? `(faltam ${myRank.faltamXP} XP)` : ""}</span>
+          </div>
+          <div class="rank-progress-bar"><div class="rank-progress-fill" style="width:${myRank.pct}%;"></div></div>
+
+          ${myMedals.length ? `
+            <div style="margin-top:12px; display:flex; flex-wrap:wrap; gap:8px;">
+              ${myMedals.map(m => `<span class="save-badge cloud-ok" title="${m.desc}">${m.icon} ${m.nome}</span>`).join("")}
+            </div>
+          ` : `<div class="sub" style="margin-top:10px;">Resolva questões, simulados e redações para conquistar medalhas e subir de Praça até Coronel PMPE!</div>`}
+        </div>
+
         <div class="panel" style="background:#0a1222; border-color:#1e293b;">
           <div class="row-controls" style="margin-bottom:6px;">
             <div>
-              <div class="timer-kicker" style="margin-bottom:6px;">MÓDULO 06 • MÉRITO MILITAR</div>
-              <h2 style="font-size:1.45rem; font-weight:900; color:#ffffff; letter-spacing:0.02em; margin:0;">CLASSIFICAÇÃO GERAL DO PELOTÃO</h2>
-              <div class="sub">Tabela de liderança e mérito militar baseada em rendimento de questões, simulados, leitura diária e metas de cronômetro.</div>
+              <div class="timer-kicker" style="margin-bottom:6px;">MÉRITO MILITAR • RANKING</div>
+              <h2 style="font-size:1.4rem; font-weight:900; color:#ffffff; letter-spacing:0.02em; margin:0;">CLASSIFICAÇÃO GERAL DO PELOTÃO</h2>
+              <div class="sub">Pontuação XP: +10 XP/acerto simulado • +5 XP/acerto exercício • +25 XP/simulado • +10 XP/bateria • +40 XP+nota/Redação IA • +25 a +60 XP/meta cronômetro.</div>
             </div>
             <span class="save-badge cloud-ok">● QAP OPERACIONAL</span>
           </div>
@@ -7789,7 +8584,7 @@ function renderFirstLoginGateView(ws, displayName) {
                 <tr>
                   <th>POSIÇÃO</th>
                   <th>CANDIDATO(A)</th>
-                  <th>TURMA</th>
+                  <th>PATENTE PMPE</th>
                   <th>QUESTÕES</th>
                   <th>% ACERTO</th>
                   <th>PONTUAÇÃO TOTAL</th>
@@ -7798,11 +8593,60 @@ function renderFirstLoginGateView(ws, displayName) {
               <tbody>${rowsHtml}</tbody>
             </table>
           </div>
-          <div class="sub" style="margin-top:10px;">
-            Pontuação XP: +10 XP por acerto em simulado • +5 XP por acerto em exercício • +25 XP por simulado finalizado • +10 XP por bateria concluída • +25 a +60 XP ao registrar metas no cronômetro flutuante.
+        </div>
+
+        <div class="panel">
+          <strong class="text-white text-base">🎖️ Trilha de Promoções — Cargos da PMPE (Praça até Coronel)</strong>
+          <div class="sub">Sempre que você atingir o XP da próxima patente, uma cerimônia de promoção com fogos de artifício e o novo emblema será exibida automaticamente!</div>
+          <div class="career-grid">${careerHtml}</div>
+        </div>
+
+        <div class="panel">
+          <div class="row-controls">
+            <div>
+              <strong class="text-white text-base">🛒 Arsenal Tático (Usar Pontos / Moedas Táticas)</strong>
+              <div class="sub">Troque suas Moedas Táticas por títulos e auras no Ranking sem perder seu XP de carreira nem sua patente!</div>
+            </div>
+            <span class="save-badge">💰 Saldo: ${myCoins} pts</span>
           </div>
+          <div class="arsenal-grid">${arsenalHtml}</div>
         </div>
       `;
+
+      const btnCel = document.getElementById("btnCelebrarPatente");
+      if (btnCel) {
+        btnCel.onclick = () => showPromotionOverlay({ rank: myRank.current, xp: myPerf.totalXP, displayName: activeDisplayName });
+      }
+
+      mainContent.querySelectorAll("[data-buy-arsenal]").forEach(btn => {
+        btn.onclick = () => {
+          const id = btn.getAttribute("data-buy-arsenal");
+          const item = ARSENAL_ITEMS.find(x => x.id === id);
+          if (!item) return;
+          if (getAvailableCoins(wsAtivo, myPerf.totalXP) < item.custo) return;
+          wsAtivo.pontosGastos = Number(wsAtivo.pontosGastos || 0) + item.custo;
+          wsAtivo.arsenalComprados.push(item.id);
+          if (item.tipo === "titulo") wsAtivo.tituloEquipado = item.nome;
+          if (item.tipo === "borda") wsAtivo.bordaEquipada = item.id;
+          persistAll(`Resgatado no Arsenal: ${item.nome}`);
+          renderAll();
+        };
+      });
+
+      mainContent.querySelectorAll("[data-equip-arsenal]").forEach(btn => {
+        btn.onclick = () => {
+          const id = btn.getAttribute("data-equip-arsenal");
+          const item = ARSENAL_ITEMS.find(x => x.id === id);
+          if (!item) return;
+          if (item.tipo === "titulo") {
+            wsAtivo.tituloEquipado = (wsAtivo.tituloEquipado === item.nome) ? "" : item.nome;
+          } else if (item.tipo === "borda") {
+            wsAtivo.bordaEquipada = (wsAtivo.bordaEquipada === item.id) ? "" : item.id;
+          }
+          persistAll("Personalização atualizada");
+          renderAll();
+        };
+      });
     }
 
     function renderMasterPanelView() {
@@ -8906,6 +9750,7 @@ Retorne APENAS um JSON válido com esta estrutura exata:
           ws.redacoesHistorico.push(registro);
           redacaoResultadoAtual = registro;
           persistAll("Redação corrigida pela IA e salva no histórico");
+          checkAndTriggerPromotion(ws, displayName);
         } catch (err) {
           redacaoErroMsg = err && err.message ? err.message : "Falha ao corrigir redação com IA.";
         } finally {
@@ -8937,6 +9782,888 @@ Retorne APENAS um JSON válido com esta estrutura exata:
       });
     }
 
+
+    // =========================================================================
+    // MÓDULO BATALHA ONLINE (FIREBASE REALTIME + IA + APOSTAS + CHAT FLUTUANTE)
+    // =========================================================================
+    const BATTLE_LOCAL_FALLBACK_KEY = "pmpe_battle_rooms_fallback_v1";
+
+    function getBattleCloudUrl(roomId = "") {
+      const base = (CLOUD_CONFIG.url || "").replace(/\/+$/, "");
+      return roomId
+        ? `${base}/batalhas_online/${encodeURIComponent(roomId)}.json`
+        : `${base}/batalhas_online.json`;
+    }
+
+    async function fetchBattleRoomsOnline() {
+      try {
+        if (CLOUD_CONFIG.enabled && CLOUD_CONFIG.url) {
+          const res = await fetch(getBattleCloudUrl(), { cache: "no-store" });
+          if (res.ok) {
+            const data = await res.json();
+            battleRoomsCache = (data && typeof data === "object") ? data : {};
+            try { localStorage.setItem(BATTLE_LOCAL_FALLBACK_KEY, JSON.stringify(battleRoomsCache)); } catch (_) {}
+            return battleRoomsCache;
+          }
+        }
+      } catch (e) {
+        console.warn("Batalha Online fallback local:", e);
+      }
+      try {
+        const raw = localStorage.getItem(BATTLE_LOCAL_FALLBACK_KEY);
+        battleRoomsCache = raw ? JSON.parse(raw) : {};
+      } catch (_) {
+        battleRoomsCache = {};
+      }
+      return battleRoomsCache;
+    }
+
+    async function saveBattleRoomOnline(room) {
+      if (!room || !room.id) return;
+      battleRoomsCache[room.id] = room;
+      try { localStorage.setItem(BATTLE_LOCAL_FALLBACK_KEY, JSON.stringify(battleRoomsCache)); } catch (_) {}
+      try {
+        if (CLOUD_CONFIG.enabled && CLOUD_CONFIG.url) {
+          await fetch(getBattleCloudUrl(room.id), {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(room)
+          });
+        }
+      } catch (e) {
+        console.warn("Erro ao salvar sala online:", e);
+      }
+    }
+
+    async function deleteBattleRoomOnline(roomId) {
+      delete battleRoomsCache[roomId];
+      try { localStorage.setItem(BATTLE_LOCAL_FALLBACK_KEY, JSON.stringify(battleRoomsCache)); } catch (_) {}
+      try {
+        if (CLOUD_CONFIG.enabled && CLOUD_CONFIG.url) {
+          await fetch(getBattleCloudUrl(roomId), { method: "DELETE" });
+        }
+      } catch (_) {}
+    }
+
+    function ensureBattleTimersRunning() {
+      if (!battlePollTimer) {
+        battlePollTimer = setInterval(async () => {
+          if (secaoPrincipal === "BATALHA_ONLINE" || battleActiveRoomId) {
+            await fetchBattleRoomsOnline();
+            const room = battleActiveRoomId ? battleRoomsCache[battleActiveRoomId] : null;
+            if (room) {
+              await checkBattleRoomStateTransitions(room);
+            }
+            if (secaoPrincipal === "BATALHA_ONLINE") {
+              const activeEl = document.activeElement;
+              const isTyping = activeEl && (activeEl.tagName === "INPUT" || activeEl.tagName === "TEXTAREA" || activeEl.tagName === "SELECT");
+              if (!isTyping) renderBatalhaOnlineView(getWorkspace(), root.usuarios[getActiveUserKey()]?.apelido || "Candidato");
+            }
+            renderBattleFloatingChat();
+          }
+        }, 3000);
+      }
+      if (!battleTickTimer) {
+        battleTickTimer = setInterval(() => {
+          const room = battleActiveRoomId ? battleRoomsCache[battleActiveRoomId] : null;
+          if (!room) return;
+          const now = Date.now();
+          if (room.status === "prep" && room.prepEndAt) {
+            const rem = Math.max(0, Math.ceil((room.prepEndAt - now) / 1000));
+            const el = document.getElementById("battlePrepSecondsDisplay");
+            if (el) el.textContent = `${rem}s`;
+            if (rem <= 0) {
+              checkBattleRoomStateTransitions(room).then(() => {
+                if (secaoPrincipal === "BATALHA_ONLINE") renderAll();
+              });
+            }
+          } else if (room.status === "running" && room.battleStartAt) {
+            const secPerQ = (Number(room.tempoPorQuestaoMin) || 2) * 60;
+            const elapsed = Math.floor((now - room.battleStartAt) / 1000);
+            const expectedQIdx = Math.floor(elapsed / secPerQ);
+            const totalQ = (room.questoes || []).length;
+            const remQ = Math.max(0, secPerQ - (elapsed % secPerQ));
+            const qTimerEl = document.getElementById("battleQTimerDisplay");
+            if (qTimerEl) qTimerEl.textContent = formatDuration(remQ);
+            if (expectedQIdx >= totalQ && totalQ > 0) {
+              checkBattleRoomStateTransitions(room).then(() => {
+                if (secaoPrincipal === "BATALHA_ONLINE") renderAll();
+              });
+            } else if (expectedQIdx > battleCurrentQIdx && expectedQIdx < totalQ) {
+              battleCurrentQIdx = expectedQIdx;
+              if (secaoPrincipal === "BATALHA_ONLINE") renderAll();
+            }
+          } else if (room.status === "finished" && room.chatExpiresAt) {
+            const remChat = Math.max(0, Math.ceil((room.chatExpiresAt - now) / 1000));
+            const elC = document.getElementById("battleChatExpireTimer");
+            if (elC) elC.textContent = remChat > 0 ? `Chat ativo: ${formatDuration(remChat)}` : "Chat encerrado";
+          }
+        }, 1000);
+      }
+    }
+
+    async function checkBattleRoomStateTransitions(room) {
+      if (!room) return;
+      const now = Date.now();
+      const userKey = getActiveUserKey();
+      const ws = getWorkspace();
+      const displayName = root.usuarios[userKey]?.apelido || userKey;
+
+      if (room.status === "prep" && room.prepEndAt && now >= room.prepEndAt) {
+        room.status = "running";
+        room.battleStartAt = now;
+        battleCurrentQIdx = 0;
+        await saveBattleRoomOnline(room);
+      } else if (room.status === "running" && room.battleStartAt) {
+        const totalQ = (room.questoes || []).length;
+        const totalSec = totalQ * (Number(room.tempoPorQuestaoMin) || 2) * 60;
+        const players = Object.values(room.players || {});
+        const allFinished = players.length > 0 && players.every(p => p.finished);
+        if (allFinished || (now - room.battleStartAt) >= totalSec * 1000) {
+          room.status = "finished";
+          room.finishedAt = now;
+          room.chatExpiresAt = now + (5 * 60 * 1000); // 5 minutos após o término
+          // Calcular placar final
+          const board = Object.values(room.players || {}).map(p => {
+            const sc = computeScore(room.questoes || [], p.respostas || {});
+            return {
+              key: p.key,
+              apelido: p.apelido,
+              acertos: sc.acertos,
+              erros: sc.erros,
+              emBranco: sc.emBranco,
+              total: sc.total,
+              tempoMs: p.finishedAt ? (p.finishedAt - room.battleStartAt) : totalSec * 1000
+            };
+          }).sort((a, b) => {
+            if (b.acertos !== a.acertos) return b.acertos - a.acertos;
+            return a.tempoMs - b.tempoMs;
+          });
+          room.placarFinal = board;
+          room.winnerKey = board[0] ? board[0].key : null;
+          room.poteTotal = (Number(room.aposta) || 0) * board.length;
+          await saveBattleRoomOnline(room);
+        }
+      }
+
+      // Se a sala finalizou e o usuário participou, salvar no histórico e liquidar aposta 1 única vez
+      if (room.status === "finished" && room.players && room.players[userKey] && ws) {
+        if (!Array.isArray(ws.batalhasHistorico)) ws.batalhasHistorico = [];
+        const alreadySaved = ws.batalhasHistorico.some(h => h.roomId === room.id);
+        if (!alreadySaved) {
+          const myP = room.players[userKey];
+          const mySc = computeScore(room.questoes || [], myP.respostas || {});
+          const isWinner = room.winnerKey === userKey;
+          const apostaVal = Number(room.aposta) || 0;
+          const pote = Number(room.poteTotal) || (apostaVal * Object.keys(room.players).length);
+          let deltaPts = 0;
+          if (apostaVal > 0 && Object.keys(room.players).length >= 2) {
+            if (isWinner) {
+              deltaPts = pote - apostaVal; // lucro líquido (além de recuperar a própria aposta)
+              ws.xpBonus = Number(ws.xpBonus || 0) + deltaPts + (mySc.acertos * 8);
+            } else {
+              deltaPts = -apostaVal;
+              ws.pontosGastos = Number(ws.pontosGastos || 0) + apostaVal;
+              ws.xpBonus = Number(ws.xpBonus || 0) + (mySc.acertos * 5);
+            }
+          } else {
+            ws.xpBonus = Number(ws.xpBonus || 0) + (mySc.acertos * 6) + 15;
+          }
+
+          ws.batalhasHistorico.push({
+            id: `bath_${room.id}_${Date.now()}`,
+            roomId: room.id,
+            nomeSala: room.nome,
+            modoLabel: room.modoLabel,
+            dataHora: new Date().toLocaleString("pt-BR"),
+            acertos: mySc.acertos,
+            erros: mySc.erros,
+            emBranco: mySc.emBranco,
+            total: mySc.total,
+            aposta: apostaVal,
+            poteTotal: pote,
+            deltaPts,
+            venceu: isWinner,
+            placarFinal: room.placarFinal || [],
+            resumoQuestoes: (room.questoes || []).map(q => ({
+              numero: q.numero,
+              disciplina: q.disciplina,
+              enunciado: q.enunciado,
+              alternativas: q.alternativas,
+              marcada: (myP.respostas || {})[q.numero],
+              correta: q.correta,
+              explicacoesAlternativas: q.explicacoesAlternativas || []
+            }))
+          });
+          persistAll(`Batalha Online finalizada e salva no histórico`);
+          checkAndTriggerPromotion(ws, displayName);
+        }
+      }
+    }
+
+    async function generateBattleQuestionsAI(qtd, disciplinasSelecionadas) {
+      const discTxt = (!disciplinasSelecionadas || disciplinasSelecionadas.includes("ALL"))
+        ? "todas as disciplinas do edital PMPE (Língua Portuguesa, História de Pernambuco, Raciocínio Lógico, Informática, Direito Constitucional, Direitos Humanos e Legislação Extravagante)"
+        : disciplinasSelecionadas.join(", ");
+
+      const prompt = `Você é um elaborador oficial da banca Instituto AOCP para o concurso de Soldado da Polícia Militar de Pernambuco (PMPE).
+Crie exatamente ${qtd} questões INÉDITAS, gabaritadas e detalhadamente comentadas para uma BATALHA ONLINE cobrindo: ${discTxt}.
+Cada questão deve ter 4 alternativas ("A) ...", "B) ...", "C) ...", "D) ..."), campo "correta" (0=A, 1=B, 2=C, 3=D) bem variado e "explicacoesAlternativas" com 4 itens explicando cada alternativa.
+Retorne APENAS um JSON válido:
+{
+  "questoes": [
+    {
+      "disciplina": "Nome da Disciplina",
+      "enunciado": "Enunciado completo estilo Instituto AOCP...",
+      "alternativas": ["A) ...", "B) ...", "C) ...", "D) ..."],
+      "correta": 1,
+      "explicacoesAlternativas": ["A) Incorreta: ...", "B) Correta: ...", "C) Incorreta: ...", "D) Incorreta: ..."]
+    }
+  ]
+}`;
+      const aiRes = await callGeminiAI(prompt);
+      if (aiRes && Array.isArray(aiRes.questoes) && aiRes.questoes.length > 0) {
+        return aiRes.questoes.slice(0, qtd).map((q, i) => ({
+          numero: i + 1,
+          disciplina: q.disciplina || "PMPE AOCP",
+          enunciado: q.enunciado,
+          alternativas: q.alternativas,
+          correta: Number(q.correta) || 0,
+          explicacoesAlternativas: q.explicacoesAlternativas || []
+        }));
+      }
+      throw new Error("A IA não retornou questões válidas. Verifique a chave Gemini em Painel Mestre → Motor IA.");
+    }
+
+    function renderBattleFloatingChat() {
+      const old = document.getElementById("battleFloatingChatRoot");
+      if (old) old.remove();
+
+      const userKey = getActiveUserKey();
+      const room = battleActiveRoomId ? battleRoomsCache[battleActiveRoomId] : null;
+      if (!userKey || !room) return;
+
+      const now = Date.now();
+      const chatExpired = room.status === "finished" && room.chatExpiresAt && now > room.chatExpiresAt;
+      const remChatSec = (room.status === "finished" && room.chatExpiresAt)
+        ? Math.max(0, Math.ceil((room.chatExpiresAt - now) / 1000))
+        : null;
+
+      const wrap = document.createElement("div");
+      wrap.id = "battleFloatingChatRoot";
+
+      if (battleChatBlocked) {
+        wrap.innerHTML = `
+          <button type="button" class="battle-chat-fab" id="btnUnblockBattleChat" style="background:#334155; border-color:#64748b;">
+            🔇 Chat Bloqueado (Desbloquear)
+          </button>
+        `;
+        document.body.appendChild(wrap);
+        document.getElementById("btnUnblockBattleChat").onclick = () => {
+          battleChatBlocked = false;
+          renderBattleFloatingChat();
+        };
+        return;
+      }
+
+      if (battleChatMinimized) {
+        const countMsgs = (room.chat || []).length;
+        wrap.innerHTML = `
+          <button type="button" class="battle-chat-fab" id="btnRestoreBattleChat">
+            💬 Chat da Sala (${countMsgs})
+          </button>
+        `;
+        document.body.appendChild(wrap);
+        document.getElementById("btnRestoreBattleChat").onclick = () => {
+          battleChatMinimized = false;
+          renderBattleFloatingChat();
+        };
+        return;
+      }
+
+      const msgs = Array.isArray(room.chat) ? room.chat.slice(-40) : [];
+      wrap.innerHTML = `
+        <div class="battle-chat-box">
+          <div class="battle-chat-header">
+            <div>
+              <div style="font-size:0.8rem; font-weight:800; color:#ffffff;">💬 Chat — ${room.nome}</div>
+              <div id="battleChatExpireTimer" style="font-size:0.68rem; color:${chatExpired ? "#fca5a5" : "#93c5fd"}; font-family:'JetBrains Mono',monospace;">
+                ${remChatSec !== null ? (remChatSec > 0 ? `Chat ativo: ${formatDuration(remChatSec)}` : "Chat encerrado (5 min pós-batalha)") : "Chat ao vivo liberado"}
+              </div>
+            </div>
+            <div style="display:flex; gap:4px;">
+              <button type="button" id="btnMinBattleChat" title="Minimizar chat" style="padding:4px 8px; font-size:0.75rem;">—</button>
+              <button type="button" id="btnBlockBattleChat" title="Bloquear/Silenciar chat" class="danger" style="padding:4px 8px; font-size:0.75rem;">🔇</button>
+            </div>
+          </div>
+          <div class="battle-chat-msgs" id="battleChatMsgsScroll">
+            ${msgs.length === 0 ? `<div class="sub" style="text-align:center; margin-top:30px;">Nenhuma mensagem ainda. Mande um QAP!</div>` : msgs.map(m => `
+              <div class="battle-chat-msg ${m.authorKey === userKey ? "mine" : ""}">
+                <div style="display:flex; justify-content:space-between; font-size:0.7rem; color:#93c5fd; margin-bottom:2px;">
+                  <strong>${m.author}</strong>
+                  <span>${m.hora || ""}</span>
+                </div>
+                <div>${m.texto}</div>
+              </div>
+            `).join("")}
+          </div>
+          <div class="battle-chat-input-row">
+            <input type="text" id="inputBattleChatMsg" value="${(battleChatDraft || "").replace(/"/g, "&quot;")}" placeholder="${chatExpired ? "Chat encerrado após 5 min" : "Digite no chat da sala..."}" ${chatExpired ? "disabled" : ""} style="flex:1; padding:7px 10px; font-size:0.8rem; border-radius:8px; background:#020617; color:#fff; border:1px solid #334155;" />
+            <button type="button" id="btnSendBattleChat" class="primary" ${chatExpired ? "disabled" : ""} style="padding:7px 12px; font-size:0.78rem;">Enviar</button>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(wrap);
+
+      const scrollEl = document.getElementById("battleChatMsgsScroll");
+      if (scrollEl) scrollEl.scrollTop = scrollEl.scrollHeight;
+
+      document.getElementById("btnMinBattleChat").onclick = () => {
+        battleChatMinimized = true;
+        renderBattleFloatingChat();
+      };
+      document.getElementById("btnBlockBattleChat").onclick = () => {
+        battleChatBlocked = true;
+        renderBattleFloatingChat();
+      };
+      const inp = document.getElementById("inputBattleChatMsg");
+      if (inp) {
+        inp.oninput = (e) => { battleChatDraft = e.target.value; };
+        inp.onkeydown = (e) => {
+          if (e.key === "Enter") document.getElementById("btnSendBattleChat").click();
+        };
+      }
+      document.getElementById("btnSendBattleChat").onclick = async () => {
+        if (chatExpired) return;
+        const txt = (battleChatDraft || "").trim();
+        if (!txt) return;
+        const displayName = root.usuarios[userKey]?.apelido || userKey;
+        if (!Array.isArray(room.chat)) room.chat = [];
+        room.chat.push({
+          id: Date.now(),
+          authorKey: userKey,
+          author: displayName,
+          hora: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }),
+          texto: txt.slice(0, 240)
+        });
+        battleChatDraft = "";
+        await saveBattleRoomOnline(room);
+        renderBattleFloatingChat();
+      };
+    }
+
+    function renderBatalhaOnlineView(ws, displayName) {
+      ensureBattleTimersRunning();
+      const mainContent = document.getElementById("mainContent");
+      const userKey = getActiveUserKey();
+      if (!Array.isArray(ws.batalhasHistorico)) ws.batalhasHistorico = [];
+
+      const myPerf = computeUserPerformance(ws);
+      const myCoins = getAvailableCoins(ws, myPerf.totalXP);
+      const allDisciplinas = [...new Set(EDITAL_PMPE_COMPLETO.map(e => e.disciplina))];
+      const activeRoom = battleActiveRoomId ? battleRoomsCache[battleActiveRoomId] : null;
+
+      // Helper: histórico da aba Batalha Online
+      const buildBattleHistoryHtml = () => {
+        const hist = ws.batalhasHistorico.slice().reverse();
+        const itemAberto = battleHistoricoAbertoId ? ws.batalhasHistorico.find(h => h.id === battleHistoricoAbertoId) : null;
+        return `
+          <div class="panel" style="margin-top:16px;">
+            <strong class="text-white text-base">🗂️ Histórico de Batalhas Online (${hist.length})</strong>
+            <div class="sub">Fica salvo o placar, aposta e o resumo completo com apenas as questões e o gabarito comentado para rever depois.</div>
+            ${hist.length === 0 ? `<div class="sub" style="margin-top:8px;">Nenhuma batalha finalizada ainda. Crie ou entre em uma sala acima!</div>` : hist.map(h => `
+              <div class="history-card">
+                <div>
+                  <strong class="text-white">${h.venceu ? "🏆 " : "⚔️ "}${h.nomeSala} (${h.modoLabel})</strong>
+                  <div class="sub">${h.dataHora} • <strong style="color:#10e0a0;">${h.acertos}/${h.total} acertos</strong> ${h.aposta > 0 ? `• Aposta: ${h.aposta} pts (${h.deltaPts >= 0 ? `+${h.deltaPts} pts ganhos` : `${h.deltaPts} pts`})` : "• Rodada Grátis"}</div>
+                </div>
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                  <button type="button" class="warn" data-ver-bat-hist="${h.id}">📋 Ver Gabarito Comentado</button>
+                  <button type="button" class="danger" data-del-bat-hist="${h.id}">Excluir</button>
+                </div>
+              </div>
+            `).join("")}
+            ${itemAberto ? renderResumoGabaritoLimpo(
+              itemAberto.resumoQuestoes || [],
+              `${itemAberto.nomeSala} (${itemAberto.modoLabel})`,
+              `${itemAberto.dataHora} • ${itemAberto.acertos}/${itemAberto.total} acertos`,
+              "btnFecharBatHistResumo"
+            ) : ""}
+          </div>
+        `;
+      };
+
+      const bindBattleHistEvents = () => {
+        mainContent.querySelectorAll("[data-ver-bat-hist]").forEach(btn => {
+          btn.onclick = () => {
+            battleHistoricoAbertoId = btn.getAttribute("data-ver-bat-hist");
+            renderAll();
+          };
+        });
+        mainContent.querySelectorAll("[data-del-bat-hist]").forEach(btn => {
+          btn.onclick = () => {
+            const id = btn.getAttribute("data-del-bat-hist");
+            ws.batalhasHistorico = ws.batalhasHistorico.filter(h => h.id !== id);
+            if (battleHistoricoAbertoId === id) battleHistoricoAbertoId = null;
+            persistAll("Batalha removida do histórico");
+            renderAll();
+          };
+        });
+        const btnF = document.getElementById("btnFecharBatHistResumo");
+        if (btnF) btnF.onclick = () => { battleHistoricoAbertoId = null; renderAll(); };
+      };
+
+      // =====================================================================
+      // SE ESTIVER DENTRO DE UMA SALA ATIVA
+      // =====================================================================
+      if (activeRoom) {
+        const playersList = Object.values(activeRoom.players || {});
+        const isHost = activeRoom.hostKey === userKey;
+        const myPlayer = activeRoom.players ? activeRoom.players[userKey] : null;
+        const poteAtual = (Number(activeRoom.aposta) || 0) * playersList.length;
+
+        // 1) SALA DE ESPERA (LOBBY)
+        if (activeRoom.status === "waiting") {
+          mainContent.innerHTML = `
+            <div class="panel" style="border-color:#f59e0b;">
+              <div class="row-controls">
+                <div>
+                  <div class="timer-kicker" style="margin-bottom:4px;">SALA DE ESPERA • ${activeRoom.modoLabel}</div>
+                  <strong class="text-white text-lg">⚔️ ${activeRoom.nome}</strong>
+                  <div class="sub">Questões: <strong>${activeRoom.qtdQuestoes}Q (IA)</strong> • Tempo por questão: <strong>${activeRoom.tempoPorQuestaoMin} min</strong> • Aposta: <strong>${activeRoom.aposta > 0 ? `${activeRoom.aposta} pts (Pote atual: ${poteAtual} pts)` : "Grátis (0 pts)"}</strong></div>
+                </div>
+                <button type="button" class="danger" id="btnSairSalaBatalha">Sair da Sala</button>
+              </div>
+
+              <div class="study-section-box">
+                <h4>👥 Participantes na Sala (${playersList.length}/${activeRoom.maxPlayers})</h4>
+                <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:8px;">
+                  ${playersList.map(p => `
+                    <span class="save-badge ${p.key === activeRoom.hostKey ? "" : "cloud-ok"}">
+                      ${p.key === activeRoom.hostKey ? "👑 " : "🎖️ "}${p.apelido} ${p.key === userKey ? "(Você)" : ""}
+                    </span>
+                  `).join("")}
+                </div>
+                <div class="sub" style="margin-top:10px;">Aguardando outros candidatos entrarem... O chat flutuante já está liberado no canto inferior direito!</div>
+              </div>
+
+              ${battleErrorMsg ? `<div class="msg-err">${battleErrorMsg}</div>` : ""}
+
+              <div class="post-actions" style="margin-top:14px;">
+                ${isHost ? `
+                  <button type="button" class="success" id="btnIniciarBatalhaHost" ${battleCreatingOrStarting ? "disabled" : ""}>
+                    ${battleCreatingOrStarting ? "⏳ IA gerando questões inéditas AOCP..." : `🚀 Iniciar Batalha Agora (${activeRoom.qtdQuestoes}Q • Timer 20s)`}
+                  </button>
+                  <button type="button" class="danger" id="btnEncerrarSalaHost" ${battleCreatingOrStarting ? "disabled" : ""}>Excluir Sala</button>
+                ` : `<div class="save-badge cloud-ok">⏳ Aguardando o anfitrião (${activeRoom.hostNome}) iniciar a batalha...</div>`}
+              </div>
+            </div>
+            ${buildBattleHistoryHtml()}
+          `;
+
+          document.getElementById("btnSairSalaBatalha").onclick = async () => {
+            if (activeRoom.players && activeRoom.players[userKey]) {
+              delete activeRoom.players[userKey];
+              await saveBattleRoomOnline(activeRoom);
+            }
+            battleActiveRoomId = null;
+            renderAll();
+          };
+
+          const btnEnc = document.getElementById("btnEncerrarSalaHost");
+          if (btnEnc) btnEnc.onclick = async () => {
+            await deleteBattleRoomOnline(activeRoom.id);
+            battleActiveRoomId = null;
+            renderAll();
+          };
+
+          const btnIni = document.getElementById("btnIniciarBatalhaHost");
+          if (btnIni) btnIni.onclick = async () => {
+            battleCreatingOrStarting = true;
+            battleErrorMsg = "";
+            renderAll();
+            try {
+              const questoes = await generateBattleQuestionsAI(activeRoom.qtdQuestoes, activeRoom.disciplinas);
+              activeRoom.questoes = questoes;
+              activeRoom.status = "prep";
+              activeRoom.prepEndAt = Date.now() + 20000; // 20 segundos de preparação!
+              await saveBattleRoomOnline(activeRoom);
+            } catch (err) {
+              battleErrorMsg = err && err.message ? err.message : "Erro ao gerar questões com IA.";
+            } finally {
+              battleCreatingOrStarting = false;
+              renderAll();
+            }
+          };
+          bindBattleHistEvents();
+          return;
+        }
+
+        // 2) CONTAGEM REGRESSIVA DE 20 SEGUNDOS (PREPARAÇÃO)
+        if (activeRoom.status === "prep") {
+          const rem = Math.max(0, Math.ceil((activeRoom.prepEndAt - Date.now()) / 1000));
+          mainContent.innerHTML = `
+            <div class="battle-countdown-box anim-pop">
+              <div class="timer-kicker" style="display:inline-block; border-left:none; padding:0;">⚔️ PREPARE-SE PARA O COMBATE • PMPE / AOCP</div>
+              <div class="battle-countdown-num" id="battlePrepSecondsDisplay">${rem}s</div>
+              <div style="font-size:1.1rem; font-weight:800; color:#ffffff; margin-top:8px;">${activeRoom.nome}</div>
+              <div class="sub" style="color:#fde68a; margin-top:6px;">
+                ${activeRoom.qtdQuestoes} questões inéditas geradas pela IA • ${activeRoom.tempoPorQuestaoMin} min por questão • ${activeRoom.aposta > 0 ? `Pote em disputa: ${poteAtual} pts!` : "Rodada Grátis"}
+              </div>
+              <div class="sub" style="margin-top:8px;">Respire fundo, ajuste o foco e aguarde a Questão 1 abrir automaticamente!</div>
+            </div>
+          `;
+          return;
+        }
+
+        // 3) BATALHA EM ANDAMENTO
+        if (activeRoom.status === "running") {
+          const questoes = activeRoom.questoes || [];
+          const q = questoes[battleCurrentQIdx] || questoes[0];
+          const myRespostas = (myPlayer && myPlayer.respostas) ? myPlayer.respostas : {};
+          const chosen = q ? myRespostas[q.numero] : undefined;
+          const secPerQ = (Number(activeRoom.tempoPorQuestaoMin) || 2) * 60;
+          const elapsed = Math.floor((Date.now() - (activeRoom.battleStartAt || Date.now())) / 1000);
+          const remQ = Math.max(0, secPerQ - (elapsed % secPerQ));
+          const myFinished = Boolean(myPlayer && myPlayer.finished);
+
+          mainContent.innerHTML = `
+            <div class="panel" style="border-color:#10e0a0;">
+              <div class="row-controls">
+                <div>
+                  <strong class="text-white text-base">⚔️ ${activeRoom.nome} — Questão ${battleCurrentQIdx + 1} de ${questoes.length}</strong>
+                  <div class="sub">${q ? q.disciplina : ""} • Jogadores: ${playersList.length} • ${activeRoom.aposta > 0 ? `Pote: ${poteAtual} pts` : "Rodada Grátis"}</div>
+                </div>
+                <div class="save-badge cloud-ok" style="font-size:0.9rem;">
+                  ⏱️ Tempo da Questão: <strong id="battleQTimerDisplay">${formatDuration(remQ)}</strong>
+                </div>
+              </div>
+
+              ${myFinished ? `
+                <div class="confirm-box">
+                  <strong>✅ Você já enviou suas respostas!</strong> Aguardando os demais participantes finalizarem (ou o tempo encerrar) para liberar o placar final e o gabarito comentado.
+                  ${isHost ? `<div style="margin-top:10px;"><button type="button" class="warn" id="btnForcarFimBatalha">🏁 Encerrar Batalha e Ver Gabarito Agora</button></div>` : ""}
+                </div>
+              ` : (q ? `
+                <div class="q-enunciado" style="margin-top:12px;">${formatarAlternativa(q.enunciado)}</div>
+                <div class="alt-list">
+                  ${q.alternativas.map((alt, idx) => `
+                    <button type="button" class="alt-btn ${chosen === idx ? "selected" : ""}" data-bat-alt="${idx}">${formatarAlternativa(alt)}</button>
+                  `).join("")}
+                </div>
+                <div class="nav-actions">
+                  <button type="button" id="btnBatAnt" ${battleCurrentQIdx === 0 ? "disabled" : ""}>← Anterior</button>
+                  <div style="display:flex; gap:8px;">
+                    ${battleCurrentQIdx < questoes.length - 1
+                      ? `<button type="button" class="primary" id="btnBatProx">Próxima →</button>`
+                      : `<button type="button" class="success" id="btnBatFinalizar">🏁 Finalizar Minhas Respostas</button>`}
+                  </div>
+                </div>
+              ` : "")}
+            </div>
+          `;
+
+          mainContent.querySelectorAll("[data-bat-alt]").forEach(btn => {
+            btn.onclick = async () => {
+              if (!myPlayer || myPlayer.finished || !q) return;
+              if (!myPlayer.respostas) myPlayer.respostas = {};
+              myPlayer.respostas[q.numero] = Number(btn.getAttribute("data-bat-alt"));
+              await saveBattleRoomOnline(activeRoom);
+              renderAll();
+            };
+          });
+
+          const btnAnt = document.getElementById("btnBatAnt");
+          if (btnAnt) btnAnt.onclick = () => { if (battleCurrentQIdx > 0) { battleCurrentQIdx--; renderAll(); } };
+          const btnProx = document.getElementById("btnBatProx");
+          if (btnProx) btnProx.onclick = () => { if (battleCurrentQIdx < questoes.length - 1) { battleCurrentQIdx++; renderAll(); } };
+          const btnFin = document.getElementById("btnBatFinalizar");
+          if (btnFin) btnFin.onclick = async () => {
+            if (!myPlayer) return;
+            myPlayer.finished = true;
+            myPlayer.finishedAt = Date.now();
+            await saveBattleRoomOnline(activeRoom);
+            await checkBattleRoomStateTransitions(activeRoom);
+            renderAll();
+          };
+          const btnForc = document.getElementById("btnForcarFimBatalha");
+          if (btnForc) btnForc.onclick = async () => {
+            Object.values(activeRoom.players || {}).forEach(p => { if (!p.finished) { p.finished = true; p.finishedAt = Date.now(); } });
+            await checkBattleRoomStateTransitions(activeRoom);
+            renderAll();
+          };
+          return;
+        }
+
+        // 4) BATALHA FINALIZADA — PLACAR + GABARITO COMENTADO + CHAT ATIVO POR 5 MIN
+        if (activeRoom.status === "finished") {
+          const board = activeRoom.placarFinal || [];
+          const myRespostas = (myPlayer && myPlayer.respostas) ? myPlayer.respostas : {};
+          const resumoQs = (activeRoom.questoes || []).map(q => ({
+            numero: q.numero,
+            disciplina: q.disciplina,
+            enunciado: q.enunciado,
+            alternativas: q.alternativas,
+            marcada: myRespostas[q.numero],
+            correta: q.correta,
+            explicacoesAlternativas: q.explicacoesAlternativas || []
+          }));
+
+          mainContent.innerHTML = `
+            <div class="panel" style="border-color:#10b981;">
+              <div class="row-controls">
+                <div>
+                  <div class="timer-kicker" style="margin-bottom:4px;">🏁 BATALHA FINALIZADA • GABARITO LIBERADO</div>
+                  <strong class="text-white text-lg">🏆 Resultado — ${activeRoom.nome}</strong>
+                  <div class="sub">${activeRoom.aposta > 0 ? `Pote Total: <strong>${activeRoom.poteTotal || poteAtual} pts</strong> (entregue ao 1º lugar!)` : "Rodada Grátis"} • O chat flutuante permanece ativo por <strong>5 minutos</strong> para comentar o gabarito!</div>
+                </div>
+                <button type="button" class="warn" id="btnVoltarLobbyBatalha">← Voltar ao Lobby</button>
+              </div>
+
+              <div class="rank-table-wrap" style="margin-top:12px;">
+                <table class="rank-table">
+                  <thead>
+                    <tr>
+                      <th>POS</th>
+                      <th>CANDIDATO</th>
+                      <th>ACERTOS</th>
+                      <th>TEMPO</th>
+                      <th>PRÊMIO</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${board.map((b, i) => `
+                      <tr>
+                        <td style="font-weight:800; color:${i === 0 ? "#fbbf24" : "#94a3b8"};">#${i + 1}</td>
+                        <td style="font-weight:700; color:#fff;">${i === 0 ? "🏆 " : ""}${b.apelido}${b.key === userKey ? `<span class="rank-badge-ativo">VOCÊ</span>` : ""}</td>
+                        <td style="color:#10e0a0; font-weight:800;">${b.acertos}/${b.total}</td>
+                        <td style="font-family:'JetBrains Mono',monospace;">${formatDuration(Math.round((b.tempoMs || 0) / 1000))}</td>
+                        <td style="color:#fbbf24; font-weight:800;">${i === 0 && activeRoom.aposta > 0 ? `+${activeRoom.poteTotal || poteAtual} pts` : (activeRoom.aposta > 0 ? `-${activeRoom.aposta} pts` : "XP Bônus")}</td>
+                      </tr>
+                    `).join("")}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            ${renderResumoGabaritoLimpo(resumoQs, activeRoom.nome, `Salvo automaticamente no seu Histórico de Batalhas`, "btnFecharGabBatalhaFim")}
+          `;
+
+          document.getElementById("btnVoltarLobbyBatalha").onclick = () => {
+            battleActiveRoomId = null;
+            renderAll();
+          };
+          const btnF = document.getElementById("btnFecharGabBatalhaFim");
+          if (btnF) btnF.onclick = () => { battleActiveRoomId = null; renderAll(); };
+          return;
+        }
+      }
+
+      // =====================================================================
+      // LOBBY PRINCIPAL: CRIAR SALA + SALAS ABERTAS + HISTÓRICO
+      // =====================================================================
+      const openRooms = Object.values(battleRoomsCache || {})
+        .filter(r => r && r.status === "waiting")
+        .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+      mainContent.innerHTML = `
+        <div class="panel" style="border-color:#f59e0b;">
+          <div class="row-controls">
+            <div>
+              <div class="timer-kicker" style="margin-bottom:4px;">ARENA MULTIPLAYER • TEMPO REAL + IA</div>
+              <strong class="text-white text-lg">⚔️ Batalha Online PMPE (Instituto AOCP)</strong>
+              <div class="sub">Desafie outros candidatos em tempo real com questões inéditas geradas por IA, timer de 20s para preparação, apostas de pontos e chat flutuante (ativo até 5 min após o fim)!</div>
+            </div>
+            <div style="display:flex; gap:8px; align-items:center;">
+              <span class="save-badge">💰 Saldo: ${myCoins} pts</span>
+              <button type="button" id="btnAtualizarSalasOnline">🔄 Atualizar Salas</button>
+            </div>
+          </div>
+
+          <div class="battle-mode-grid">
+            <button type="button" class="battle-mode-card ${battleFormMode === "batalha15" ? "active" : ""}" data-bmode="batalha15">
+              <div style="font-weight:800; color:#fbbf24; font-size:0.95rem;">⚔️ Batalha 15 Questões</div>
+              <div class="sub">15 questões IA • Aposte seus pontos! Quem ganhar leva a soma do pote.</div>
+            </button>
+            <button type="button" class="battle-mode-card ${battleFormMode === "gratis5" ? "active" : ""}" data-bmode="gratis5">
+              <div style="font-weight:800; color:#10e0a0; font-size:0.95rem;">🆓 Rodada Grátis (5Q)</div>
+              <div class="sub">5 questões rápidas geradas por IA • Sem aposta (0 pts), ideal para aquecer.</div>
+            </button>
+            <button type="button" class="battle-mode-card ${battleFormMode === "simulado_grupo" ? "active" : ""}" data-bmode="simulado_grupo">
+              <div style="font-weight:800; color:#60a5fa; font-size:0.95rem;">🏆 Simulado Online em Grupo</div>
+              <div class="sub">Sala para vários usuários (até 20) • Configure nº de questões, assuntos e aposta.</div>
+            </button>
+          </div>
+
+          <div class="study-section-box" style="margin-top:14px;">
+            <h4>⚙️ Configurar Nova Sala</h4>
+            <div class="field-row">
+              <input type="text" id="inpBattleNome" value="${(battleFormNome || "").replace(/"/g, "&quot;")}" placeholder="Nome da sala (ex.: Pelotão Noturno PMPE)" style="flex:1; min-width:210px;" />
+              <select id="selBattleTempo">
+                ${[1, 2, 3, 4, 5, 6].map(m => `<option value="${m}" ${battleFormTempoMin === m ? "selected" : ""}>⏱️ ${m} min / questão</option>`).join("")}
+              </select>
+              ${battleFormMode !== "gratis5" ? `
+                <select id="selBattleAposta">
+                  ${[0, 25, 50, 100, 200].map(a => `<option value="${a}" ${battleFormAposta === a ? "selected" : ""}>💰 Aposta: ${a === 0 ? "Grátis (0 pts)" : `${a} pts`}</option>`).join("")}
+                </select>
+              ` : `<span class="save-badge cloud-ok">🆓 Aposta: 0 pts (Grátis)</span>`}
+            </div>
+
+            ${battleFormMode === "simulado_grupo" ? `
+              <div class="field-row" style="margin-top:10px;">
+                <select id="selBattleQtd">
+                  ${[10, 15, 20, 30, 60].map(q => `<option value="${q}" ${battleFormQtd === q ? "selected" : ""}>📝 ${q} questões (IA)</option>`).join("")}
+                </select>
+                <select id="selBattleMaxPlayers">
+                  ${[4, 8, 12, 20].map(n => `<option value="${n}" ${battleFormMaxPlayers === n ? "selected" : ""}>👥 Até ${n} participantes</option>`).join("")}
+                </select>
+              </div>
+              <div style="margin-top:10px;">
+                <div class="sub" style="margin-bottom:6px; color:#fbbf24; font-weight:700;">Selecione as disciplinas do Simulado em Grupo:</div>
+                <div style="display:flex; flex-wrap:wrap; gap:6px;">
+                  <button type="button" class="${battleFormDisciplinas.includes("ALL") ? "warn" : ""}" data-bdisc="ALL">Todas (Edital Completo)</button>
+                  ${allDisciplinas.map(d => `<button type="button" class="${!battleFormDisciplinas.includes("ALL") && battleFormDisciplinas.includes(d) ? "primary" : ""}" data-bdisc="${d}">${d}</button>`).join("")}
+                </div>
+              </div>
+            ` : ""}
+
+            <div class="post-actions" style="margin-top:12px;">
+              <button type="button" class="success" id="btnCriarSalaBatalha">➕ Criar Sala e Aguardar Oponentes</button>
+            </div>
+            ${battleErrorMsg ? `<div class="msg-err">${battleErrorMsg}</div>` : ""}
+          </div>
+        </div>
+
+        <div class="panel">
+          <strong class="text-white text-base">🌐 Salas Abertas Aguardando Jogadores (${openRooms.length})</strong>
+          <div class="sub">Clique em "Entrar na Sala" para participar da batalha em tempo real.</div>
+          ${openRooms.length === 0 ? `<div class="sub" style="margin-top:10px;">Nenhuma sala aberta no momento. Crie a primeira sala acima!</div>` : openRooms.map(r => {
+            const pCount = Object.keys(r.players || {}).length;
+            const cheio = pCount >= (r.maxPlayers || 2);
+            return `
+              <div class="history-card">
+                <div>
+                  <strong class="text-white">⚔️ ${r.nome} <span class="save-badge">${r.modoLabel}</span></strong>
+                  <div class="sub">Anfitrião: ${r.hostNome} • Jogadores: <strong>${pCount}/${r.maxPlayers}</strong> • ${r.qtdQuestoes}Q (${r.tempoPorQuestaoMin} min/Q) • Aposta: <strong>${r.aposta > 0 ? `${r.aposta} pts` : "Grátis"}</strong></div>
+                </div>
+                <button type="button" class="warn" data-join-room="${r.id}" ${cheio ? "disabled" : ""}>
+                  ${cheio ? "Sala Cheia" : "Entrar na Sala →"}
+                </button>
+              </div>
+            `;
+          }).join("")}
+        </div>
+
+        ${buildBattleHistoryHtml()}
+      `;
+
+      document.getElementById("btnAtualizarSalasOnline").onclick = async () => {
+        await fetchBattleRoomsOnline();
+        renderAll();
+      };
+
+      mainContent.querySelectorAll("[data-bmode]").forEach(btn => {
+        btn.onclick = () => {
+          battleFormMode = btn.getAttribute("data-bmode");
+          if (battleFormMode === "batalha15") { battleFormQtd = 15; battleFormMaxPlayers = 4; }
+          else if (battleFormMode === "gratis5") { battleFormQtd = 5; battleFormAposta = 0; battleFormMaxPlayers = 4; }
+          else { battleFormQtd = 20; battleFormMaxPlayers = 12; }
+          renderAll();
+        };
+      });
+
+      const inpN = document.getElementById("inpBattleNome");
+      if (inpN) inpN.oninput = (e) => { battleFormNome = e.target.value; };
+      const selT = document.getElementById("selBattleTempo");
+      if (selT) selT.onchange = (e) => { battleFormTempoMin = Number(e.target.value) || 2; };
+      const selA = document.getElementById("selBattleAposta");
+      if (selA) selA.onchange = (e) => { battleFormAposta = Number(e.target.value) || 0; };
+      const selQ = document.getElementById("selBattleQtd");
+      if (selQ) selQ.onchange = (e) => { battleFormQtd = Number(e.target.value) || 15; };
+      const selM = document.getElementById("selBattleMaxPlayers");
+      if (selM) selM.onchange = (e) => { battleFormMaxPlayers = Number(e.target.value) || 12; };
+
+      mainContent.querySelectorAll("[data-bdisc]").forEach(btn => {
+        btn.onclick = () => {
+          const d = btn.getAttribute("data-bdisc");
+          if (d === "ALL") {
+            battleFormDisciplinas = ["ALL"];
+          } else {
+            let list = battleFormDisciplinas.filter(x => x !== "ALL");
+            if (list.includes(d)) list = list.filter(x => x !== d);
+            else list.push(d);
+            battleFormDisciplinas = list.length ? list : ["ALL"];
+          }
+          renderAll();
+        };
+      });
+
+      document.getElementById("btnCriarSalaBatalha").onclick = async () => {
+        const apostaFinal = battleFormMode === "gratis5" ? 0 : (Number(battleFormAposta) || 0);
+        if (apostaFinal > myCoins) {
+          battleErrorMsg = `Saldo insuficiente! Você tem ${myCoins} pts disponíveis para apostar.`;
+          renderAll();
+          return;
+        }
+        battleErrorMsg = "";
+        const modoLabel = battleFormMode === "batalha15" ? "Batalha 15Q" : (battleFormMode === "gratis5" ? "Rodada Grátis 5Q" : "Simulado em Grupo");
+        const roomId = `room_${Date.now()}_${Math.floor(Math.random() * 999)}`;
+        const room = {
+          id: roomId,
+          nome: (battleFormNome || "").trim() || `${modoLabel} de ${displayName}`,
+          modo: battleFormMode,
+          modoLabel,
+          hostKey: userKey,
+          hostNome: displayName,
+          qtdQuestoes: battleFormMode === "batalha15" ? 15 : (battleFormMode === "gratis5" ? 5 : battleFormQtd),
+          tempoPorQuestaoMin: battleFormTempoMin,
+          aposta: apostaFinal,
+          maxPlayers: battleFormMode === "simulado_grupo" ? battleFormMaxPlayers : 4,
+          disciplinas: battleFormMode === "simulado_grupo" ? battleFormDisciplinas : ["ALL"],
+          status: "waiting",
+          createdAt: Date.now(),
+          players: {
+            [userKey]: { key: userKey, apelido: displayName, joinedAt: Date.now(), respostas: {}, finished: false }
+          },
+          chat: [
+            { id: Date.now(), authorKey: "system", author: "SISTEMA", hora: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }), texto: `Sala criada por ${displayName}! Aguardando jogadores.` }
+          ]
+        };
+        await saveBattleRoomOnline(room);
+        battleActiveRoomId = roomId;
+        battleChatMinimized = false;
+        renderAll();
+      };
+
+      mainContent.querySelectorAll("[data-join-room]").forEach(btn => {
+        btn.onclick = async () => {
+          const rid = btn.getAttribute("data-join-room");
+          await fetchBattleRoomsOnline();
+          const r = battleRoomsCache[rid];
+          if (!r || r.status !== "waiting") {
+            battleErrorMsg = "Esta sala já iniciou ou foi encerrada.";
+            renderAll();
+            return;
+          }
+          if ((Number(r.aposta) || 0) > myCoins) {
+            battleErrorMsg = `Esta sala exige aposta de ${r.aposta} pts, mas você tem ${myCoins} pts.`;
+            renderAll();
+            return;
+          }
+          if (!r.players) r.players = {};
+          r.players[userKey] = { key: userKey, apelido: displayName, joinedAt: Date.now(), respostas: {}, finished: false };
+          await saveBattleRoomOnline(r);
+          battleActiveRoomId = rid;
+          battleChatMinimized = false;
+          battleErrorMsg = "";
+          renderAll();
+        };
+      });
+
+      bindBattleHistEvents();
+      fetchBattleRoomsOnline();
+    }
+
     function renderAll() {
       updateCountdownHeader();
       ensureMasterExists(root);
@@ -8957,6 +10684,7 @@ Retorne APENAS um JSON válido com esta estrutura exata:
         if (timerBadge) timerBadge.style.display = "none";
         supportModalOpen = false;
         renderFloatingSupportWidget();
+      if (typeof renderBattleFloatingChat === 'function') renderBattleFloatingChat();
         renderAuthView();
         refreshIcons();
         return;
@@ -8973,7 +10701,10 @@ Retorne APENAS um JSON válido com esta estrutura exata:
       const isMaster = isCurrentMaster();
       const isAdmin = isCurrentAdmin();
       const roleTag = isMaster ? " [MESTRE]" : (isAdmin ? " [ADMIN]" : "");
-      activeUserLine.textContent = `Candidato(a): ${displayName}${roleTag} • Prova: 21/02/2027`;
+      const perfHeader = computeUserPerformance(ws);
+      const rankHeader = getRankByXP(perfHeader.totalXP);
+      const tituloHeader = ws.tituloEquipado ? ` • ${ws.tituloEquipado}` : "";
+      activeUserLine.innerHTML = `<span class="rank-chip" style="margin-right:6px;">${renderRankEmblemSvg(rankHeader.current, 18)} ${rankHeader.current.sigla} (${perfHeader.totalXP} XP)</span> ${displayName}${roleTag}${tituloHeader} • Prova: 21/02/2027`;
       btnTrocar.style.display = "inline-flex";
       mainNavWrapper.style.display = "block";
 
@@ -9002,7 +10733,7 @@ Retorne APENAS um JSON válido com esta estrutura exata:
             { id: "QUESTOES_CRONOGRAMA", label: root.tabLabels.QUESTOES_CRONOGRAMA, icon: "list-checks" },
             { id: "SIMULADOS", label: root.tabLabels.SIMULADOS, icon: "file-check-2" },
             { id: "REDACAO_IA", label: root.tabLabels.REDACAO_IA || "Redação IA", icon: "pen-tool" },
-            { id: "HISTORICO", label: root.tabLabels.HISTORICO || "Histórico (Save)", icon: "history" },
+            { id: "BATALHA_ONLINE", label: root.tabLabels.BATALHA_ONLINE || "Batalha Online", icon: "swords" },
             { id: "CLASSIFICACAO", label: root.tabLabels.CLASSIFICACAO, icon: "trophy" },
             ...(isAdmin ? [{ id: "PAINEL_MESTRE", label: adminTabLabel, icon: isMaster ? "crown" : "shield-alert", cls: isMaster ? "master-tab" : "admin-tab" }] : [])
           ]
@@ -9044,6 +10775,8 @@ Retorne APENAS um JSON válido com esta estrutura exata:
         renderSimuladoView(ws, displayName);
       } else if (secaoPrincipal === "REDACAO_IA") {
         renderRedacaoIAView(ws, displayName);
+      } else if (secaoPrincipal === "BATALHA_ONLINE") {
+        renderBatalhaOnlineView(ws, displayName);
       } else if (secaoPrincipal === "HISTORICO") {
         renderHistoricoView(ws, displayName);
       } else if (secaoPrincipal === "CLASSIFICACAO") {
@@ -9053,6 +10786,7 @@ Retorne APENAS um JSON válido com esta estrutura exata:
       }
 
       renderFloatingSupportWidget();
+      if (typeof renderBattleFloatingChat === 'function') renderBattleFloatingChat();
       renderFloatingTimerWidget();
       refreshIcons();
     }
