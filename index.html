@@ -1452,6 +1452,46 @@
     .battle-blackout-shield.visible {
       display: flex !important;
     }
+    body.battle-blackout-now main,
+    body.battle-blackout-now header,
+    body.battle-blackout-now nav,
+    body.battle-blackout-now footer {
+      opacity: 0 !important;
+      visibility: hidden !important;
+      filter: brightness(0) !important;
+    }
+    body.battle-hold-mode .battle-q-protected {
+      filter: blur(18px) brightness(0.05) !important;
+      opacity: 0.04 !important;
+      user-select: none !important;
+      transition: none !important;
+    }
+    body.battle-hold-mode.battle-hold-revealed .battle-q-protected {
+      filter: none !important;
+      opacity: 1 !important;
+    }
+    .battle-hold-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: rgba(15, 23, 42, 0.95);
+      border: 1px solid rgba(245, 158, 11, 0.45);
+      border-radius: 12px;
+      padding: 10px 12px;
+      margin: 10px 0 12px 0;
+    }
+    .battle-hold-btn {
+      background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%) !important;
+      color: #0b132b !important;
+      border: 1px solid #fde68a !important;
+      font-weight: 900 !important;
+      padding: 10px 16px !important;
+      touch-action: none;
+      -webkit-user-select: none;
+      user-select: none;
+    }
     @media print {
       body.battle-anticheat-active * {
         display: none !important;
@@ -1934,26 +1974,27 @@ Retorne APENAS um JSON válido:
     }
 function formatarAlternativa(alt, idx = null) {
   const letras = ["A", "B", "C", "D", "E"];
+  const prefix = (idx !== null && letras[idx]) ? `${letras[idx]}) ` : "";
   if (typeof alt === "string") {
     const clean = alt.trim();
-    if (clean === "[object Object]" && idx !== null && letras[idx]) {
-      return `${letras[idx]}) Alternativa ${letras[idx]}`;
+    if (clean === "[object Object]" || clean.includes("[object Object]")) {
+      return `${prefix}[Alternativa corrompida na importação antiga — reimporte este simulado]`;
     }
     return clean;
   }
   if (alt && typeof alt === "object") {
-    const letra = alt.letra || alt.letter || alt.opcao || alt.key || "";
-    const txt = alt.texto ?? alt.text ?? alt.descricao ?? alt.description ?? alt.enunciado ?? alt.label ?? alt.valor ?? alt.value ?? alt.conteudo ?? "";
+    const letra = alt.letra || alt.letter || alt.opcao || alt.key || alt.id || "";
+    const txt = alt.texto ?? alt.text ?? alt.descricao ?? alt.description ?? alt.enunciado ?? alt.label ?? alt.valor ?? alt.value ?? alt.conteudo ?? alt.alternativa ?? "";
     if (txt) {
       const tStr = String(txt).trim();
       if (letra && !/^[A-E]\)/i.test(tStr)) return `${String(letra).trim().toUpperCase()}) ${tStr}`;
       return tStr;
     }
-    const vals = Object.values(alt).filter(v => typeof v === "string" && v.trim());
+    const vals = Object.values(alt).filter(v => typeof v === "string" && v.trim() && v.trim() !== "[object Object]");
     if (vals.length) return vals.join(" — ");
   }
   const s = String(alt ?? "").trim();
-  if (s === "[object Object]" && idx !== null && letras[idx]) return `${letras[idx]}) Alternativa ${letras[idx]}`;
+  if (s === "[object Object]" || !s) return `${prefix}[Alternativa corrompida — reimporte este simulado]`;
   return s;
 }
 
@@ -8369,7 +8410,7 @@ function renderFirstLoginGateView(ws, displayName) {
                     if (idx === q.correta) cls += " correct-ans";
                     else if (chosen === idx && idx !== q.correta) cls += " wrong-ans";
                   }
-                  return `<button class="${cls}" data-bq="${q.numero}" data-balt="${idx}" ${prog.corrigido ? "disabled" : ""}>${formatarAlternativa(alt)}</button>`;
+                  return `<button class="${cls}" data-bq="${q.numero}" data-balt="${idx}" ${prog.corrigido ? "disabled" : ""}>${formatarAlternativa(alt, idx)}</button>`;
                 }).join("")}
               </div>
               ${prog.corrigido ? `
@@ -8875,7 +8916,7 @@ function renderFirstLoginGateView(ws, displayName) {
             if (aIdx === q.correta) cls += " correct-ans";
             else if (chosen === aIdx && aIdx !== q.correta) cls += " wrong-ans";
           }
-          return `<button class="${cls}" data-alt="${aIdx}" ${isReviewed ? "disabled" : ""}>${formatarAlternativa(altText)}</button>`;
+          return `<button class="${cls}" data-alt="${aIdx}" ${isReviewed ? "disabled" : ""}>${formatarAlternativa(altText, aIdx)}</button>`;
         }).join("");
 
         let expHtml = "";
@@ -10905,8 +10946,15 @@ Retorne APENAS um JSON válido com esta estrutura exata:
       function isGoodQualityQuestion(q) {
         if (!q || !q.enunciado || !Array.isArray(q.alternativas) || q.alternativas.length < 4) return false;
         const en = String(q.enunciado).trim();
+        if (en.includes("[object Object]")) return false;
         // Ignora questões antigas geradas mecanicamente do tipo '[Tema] Sobre "..."'
         if (en.startsWith("[") && en.includes('Sobre "')) return false;
+        // Ignora questões cujas alternativas estejam corrompidas com [object Object] ou vazias
+        const badAlt = q.alternativas.some((a, aIdx) => {
+          const txt = formatarAlternativa(a, aIdx);
+          return !txt || txt.includes("[object Object]") || txt.includes("[Alternativa corrompida");
+        });
+        if (badAlt) return false;
         return en.length >= 25;
       }
 
@@ -10925,7 +10973,7 @@ Retorne APENAS um JSON válido com esta estrutura exata:
             const discQ = q.disciplina || tbl.disciplina || "PMPE AOCP";
             const matchDisc = !disciplinasSelecionadas || disciplinasSelecionadas.includes("ALL") || disciplinasSelecionadas.includes(discQ);
             if (matchDisc && !usedSet.has(q.enunciado)) {
-              pool.push({ ...q, disciplina: discQ });
+              pool.push({ ...q, disciplina: discQ, alternativas: q.alternativas.map((a, i) => formatarAlternativa(a, i)) });
             }
           });
         });
@@ -10935,7 +10983,7 @@ Retorne APENAS um JSON válido com esta estrutura exata:
             tbl.questoes.forEach(q => {
               if (!isGoodQualityQuestion(q)) return;
               if (!usedSet.has(q.enunciado)) {
-                pool.push({ ...q, disciplina: q.disciplina || tbl.disciplina || "PMPE AOCP" });
+                pool.push({ ...q, disciplina: q.disciplina || tbl.disciplina || "PMPE AOCP", alternativas: q.alternativas.map((a, i) => formatarAlternativa(a, i)) });
               }
             });
           });
@@ -11034,10 +11082,12 @@ Retorne APENAS um JSON válido neste formato:
 
     
     // =========================================================================
-    // ESCUDO ANTI-COLA / TELA PRETA DURANTE BATALHA ONLINE (ATIVO SÓ EM RUNNING)
+    // ESCUDO ANTI-COLA / TELA PRETA TURBINADO (PC + CELULAR) NA BATALHA ONLINE
     // =========================================================================
     let battleAntiCheatActive = false;
     let battleBlackoutReleaseTimer = null;
+    let battleHoldToReadMode = false;
+    let battleLastViewportH = (window.visualViewport ? window.visualViewport.height : window.innerHeight);
 
     function ensureBattleBlackoutEl() {
       let el = document.getElementById("battleBlackoutShield");
@@ -11049,7 +11099,7 @@ Retorne APENAS um JSON válido neste formato:
           <div style="font-size:3.2rem; margin-bottom:10px;">🛡️</div>
           <div style="font-size:1.35rem; font-weight:900; color:#f59e0b; letter-spacing:0.05em;">TELA PROTEGIDA — MODO ANTI-COLA</div>
           <div id="battleBlackoutReason" style="font-size:0.92rem; color:#cbd5e1; margin-top:8px; max-width:460px;">
-            Captura de tela, troca de aba, cópia e ferramentas externas são bloqueadas durante a Batalha Online.
+            Captura de tela, atalhos do sistema, multitoque, troca de aba e overlays de IA são bloqueados durante a Batalha Online.
           </div>
           <button type="button" id="btnResumeBattleFromBlackout" class="warn" style="margin-top:20px; padding:10px 20px;">
             Voltar para a Batalha
@@ -11065,10 +11115,13 @@ Retorne APENAS um JSON válido neste formato:
 
     function showBattleBlackout(reasonText, autoReleaseMs = 0) {
       if (!battleAntiCheatActive) return;
+      document.body.classList.add("battle-blackout-now");
+      document.body.classList.remove("battle-hold-revealed");
       const el = ensureBattleBlackoutEl();
       const rEl = document.getElementById("battleBlackoutReason");
       if (rEl && reasonText) rEl.textContent = reasonText;
       el.classList.add("visible");
+      void el.offsetHeight;
       if (battleBlackoutReleaseTimer) {
         clearTimeout(battleBlackoutReleaseTimer);
         battleBlackoutReleaseTimer = null;
@@ -11081,8 +11134,21 @@ Retorne APENAS um JSON válido neste formato:
     }
 
     function hideBattleBlackout() {
+      document.body.classList.remove("battle-blackout-now");
       const el = document.getElementById("battleBlackoutShield");
       if (el) el.classList.remove("visible");
+    }
+
+    function setBattleHoldRevealed(isRevealed) {
+      if (!battleAntiCheatActive || !battleHoldToReadMode) {
+        document.body.classList.remove("battle-hold-revealed");
+        return;
+      }
+      if (isRevealed && !document.hidden && document.hasFocus()) {
+        document.body.classList.add("battle-hold-revealed");
+      } else {
+        document.body.classList.remove("battle-hold-revealed");
+      }
     }
 
     function updateBattleAntiCheatState() {
@@ -11096,13 +11162,16 @@ Retorne APENAS um JSON válido neste formato:
       battleAntiCheatActive = shouldProtect;
       if (shouldProtect) {
         document.body.classList.add("battle-anticheat-active");
+        if (battleHoldToReadMode) document.body.classList.add("battle-hold-mode");
+        else document.body.classList.remove("battle-hold-mode", "battle-hold-revealed");
         ensureBattleBlackoutEl();
       } else {
-        document.body.classList.remove("battle-anticheat-active");
+        document.body.classList.remove("battle-anticheat-active", "battle-blackout-now", "battle-hold-mode", "battle-hold-revealed");
         hideBattleBlackout();
       }
     }
 
+    // 1. Saída de aba / troca de app (PC + Celular)
     document.addEventListener("visibilitychange", () => {
       if (!battleAntiCheatActive) return;
       if (document.hidden) {
@@ -11110,39 +11179,98 @@ Retorne APENAS um JSON válido neste formato:
       }
     });
 
+    window.addEventListener("pagehide", () => {
+      if (battleAntiCheatActive) showBattleBlackout("Tela protegida ao sair da página.");
+    });
+
     window.addEventListener("blur", () => {
       if (!battleAntiCheatActive) return;
-      showBattleBlackout("Foco perdido (captura de tela, overlay de IA ou troca de janela detectada). Clique para voltar à batalha.");
+      showBattleBlackout("Foco perdido (captura de tela, overlay de IA, barra de notificações ou troca de janela detectada).");
     });
 
     window.addEventListener("focus", () => {
       if (!battleAntiCheatActive) return;
       setTimeout(() => {
         if (!document.hidden && document.hasFocus()) hideBattleBlackout();
-      }, 250);
+      }, 280);
     });
 
+    // 2. PC: Se o mouse sair da janela (ex.: clicar em Ferramenta de Captura / extensão IA / barra de tarefas) -> tela preta IMEDIATA!
+    document.documentElement.addEventListener("mouseleave", () => {
+      if (!battleAntiCheatActive) return;
+      showBattleBlackout("Cursor fora da janela da batalha (proteção contra ferramentas de captura e extensões externas). Volte o mouse para continuar.");
+    });
+    document.documentElement.addEventListener("mouseenter", () => {
+      if (!battleAntiCheatActive) return;
+      if (!document.hidden && document.hasFocus()) hideBattleBlackout();
+    });
+
+    // 3. PC: Pré-atalho instantâneo ANTES de completar Win+Shift+S / Cmd+Shift+3/4/5 / Alt+Print / Ctrl+C / F12
     document.addEventListener("keydown", (e) => {
       if (!battleAntiCheatActive) return;
+      const inChat = (document.activeElement && document.activeElement.id === "inputBattleChatMsg");
       const key = String(e.key || "").toLowerCase();
-      const isPrint = (e.key === "PrintScreen" || e.keyCode === 44);
-      const isWinSnip = (e.metaKey && e.shiftKey && (key === "s" || key === "3" || key === "4" || key === "5"));
-      const isDevTools = (e.key === "F12" || (e.ctrlKey && e.shiftKey && ["i", "j", "c"].includes(key)));
-      const isCopyOrSave = ((e.ctrlKey || e.metaKey) && ["c", "x", "p", "s", "u"].includes(key) && document.activeElement?.id !== "inputBattleChatMsg");
 
-      if (isPrint || isWinSnip) {
+      if (battleHoldToReadMode && e.code === "Space" && !inChat) {
+        e.preventDefault();
+        setBattleHoldRevealed(true);
+        return;
+      }
+
+      const isPreCaptureModifier = (e.key === "Meta" || e.key === "OS" || e.metaKey || e.key === "PrintScreen" || e.keyCode === 44);
+      const isCtrlShiftCombo = (e.ctrlKey && e.shiftKey);
+      const isAltCombo = (e.altKey && !inChat);
+      const isDevTools = (e.key === "F12" || (e.ctrlKey && e.shiftKey && ["i", "j", "c"].includes(key)));
+      const isCopyOrSave = ((e.ctrlKey || e.metaKey) && ["c", "x", "p", "s", "u"].includes(key) && !inChat);
+
+      if (isPreCaptureModifier || isCtrlShiftCombo || isAltCombo) {
         e.preventDefault();
         if (navigator.clipboard && navigator.clipboard.writeText) {
           navigator.clipboard.writeText("Conteúdo protegido — Batalha Online QAP Concurseiro").catch(() => {});
         }
-        showBattleBlackout("Tentativa de captura de tela (PrintScreen) bloqueada durante a Batalha Online!", 2600);
+        showBattleBlackout("Tecla de sistema / captura de tela detectada ANTES do print! Tela protegida na Batalha Online.", 2400);
         return;
       }
       if (isDevTools || isCopyOrSave) {
         e.preventDefault();
-        showBattleBlackout("Atalho de cópia/inspeção bloqueado durante a Batalha Online!", 1800);
+        showBattleBlackout("Atalho de cópia/inspeção bloqueado durante a Batalha Online!", 2000);
       }
     }, true);
+
+    document.addEventListener("keyup", (e) => {
+      if (!battleAntiCheatActive) return;
+      if (battleHoldToReadMode && e.code === "Space") {
+        setBattleHoldRevealed(false);
+      }
+      if (e.key === "PrintScreen" || e.keyCode === 44) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText("Conteúdo protegido — Batalha Online QAP Concurseiro").catch(() => {});
+        }
+        showBattleBlackout("PrintScreen bloqueado e área de transferência limpa!", 2600);
+      }
+    }, true);
+
+    // 4. CELULAR: Gesto multitoque (2 ou 3 dedos = print por gesto / pinça) -> tela preta IMEDIATA!
+    document.addEventListener("touchstart", (e) => {
+      if (!battleAntiCheatActive) return;
+      if (e.touches && e.touches.length >= 2) {
+        e.preventDefault();
+        showBattleBlackout("Gesto multitoque (captura de tela no celular) bloqueado durante a Batalha Online!", 2400);
+      }
+    }, { passive: false, capture: true });
+
+    // 5. CELULAR: Mudança brusca de viewport (overlay de IA / Circule para Pesquisar / divisão de tela)
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener("resize", () => {
+        if (!battleAntiCheatActive) return;
+        const inChat = (document.activeElement && document.activeElement.id === "inputBattleChatMsg");
+        const curH = window.visualViewport.height;
+        if (!inChat && Math.abs(curH - battleLastViewportH) > 80) {
+          showBattleBlackout("Alteração de tela / overlay externo detectado no celular! Retorne à tela cheia da batalha.", 2200);
+        }
+        battleLastViewportH = curH;
+      });
+    }
 
     document.addEventListener("contextmenu", (e) => {
       if (!battleAntiCheatActive) return;
@@ -11729,11 +11857,24 @@ Retorne APENAS um JSON válido neste formato:
                   ${(isHost || isAdminOrMaster) ? `<div style="margin-top:10px;"><button type="button" class="warn" id="btnForcarFimBatalha">🏁 Encerrar Batalha e Ver Gabarito Agora</button></div>` : ""}
                 </div>
               ` : (q ? `
+                <div class="battle-hold-bar">
+                  <div style="font-size:0.78rem; color:#fde68a;">
+                    🛡️ <strong>Escudo Anti-Print Ativo</strong> — ${battleHoldToReadMode ? "Modo Máximo ligado: segure o botão ao lado (ou Espaço) para ler." : "Ative o Modo Máximo para impedir até print físico (botões do celular)."}
+                  </div>
+                  <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                    ${battleHoldToReadMode ? `<button type="button" id="btnBattleHoldReveal" class="battle-hold-btn">👁️ Segure para Ver a Questão</button>` : ""}
+                    <button type="button" id="btnToggleBattleHoldMode" style="font-size:0.75rem; padding:7px 10px;">
+                      ${battleHoldToReadMode ? "🔓 Desativar Modo Segurar" : "🔒 Modo Anti-Print Máximo"}
+                    </button>
+                  </div>
+                </div>
+                <div class="battle-q-protected">
                 <div class="q-enunciado" style="margin-top:12px;">${formatarAlternativa(q.enunciado)}</div>
                 <div class="alt-list">
                   ${q.alternativas.map((alt, idx) => `
-                    <button type="button" class="alt-btn ${chosen === idx ? "selected" : ""}" data-bat-alt="${idx}">${formatarAlternativa(alt)}</button>
+                    <button type="button" class="alt-btn ${chosen === idx ? "selected" : ""}" data-bat-alt="${idx}">${formatarAlternativa(alt, idx)}</button>
                   `).join("")}
+                </div>
                 </div>
                 <div class="nav-actions">
                   <button type="button" id="btnBatAnt" ${battleCurrentQIdx === 0 ? "disabled" : ""}>← Anterior</button>
@@ -11748,7 +11889,24 @@ Retorne APENAS um JSON válido neste formato:
             </div>
           `;
 
-          mainContent.querySelectorAll("[data-bat-alt]").forEach(btn => {
+          const btnToggleHold = document.getElementById("btnToggleBattleHoldMode");
+        if (btnToggleHold) {
+          btnToggleHold.onclick = () => {
+            battleHoldToReadMode = !battleHoldToReadMode;
+            updateBattleAntiCheatState();
+            renderAll();
+          };
+        }
+        const btnHoldRev = document.getElementById("btnBattleHoldReveal");
+        if (btnHoldRev) {
+          btnHoldRev.onmousedown = () => setBattleHoldRevealed(true);
+          btnHoldRev.onmouseup = () => setBattleHoldRevealed(false);
+          btnHoldRev.onmouseleave = () => setBattleHoldRevealed(false);
+          btnHoldRev.ontouchstart = (ev) => { ev.preventDefault(); setBattleHoldRevealed(true); };
+          btnHoldRev.ontouchend = () => setBattleHoldRevealed(false);
+          btnHoldRev.ontouchcancel = () => setBattleHoldRevealed(false);
+        }
+        mainContent.querySelectorAll("[data-bat-alt]").forEach(btn => {
             btn.onclick = async () => {
               if (!myPlayer || myPlayer.finished || !q) return;
               if (!myPlayer.respostas) myPlayer.respostas = {};
