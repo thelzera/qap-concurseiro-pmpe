@@ -1461,10 +1461,14 @@
       filter: brightness(0) !important;
     }
     body.battle-hold-mode .battle-q-protected {
-      filter: blur(18px) brightness(0.05) !important;
-      opacity: 0.04 !important;
+      visibility: hidden !important;
+      opacity: 0 !important;
       user-select: none !important;
       transition: none !important;
+    }
+    body.battle-hold-mode.battle-hold-revealed .battle-q-protected {
+      visibility: visible !important;
+      opacity: 1 !important;
     }
     body.battle-hold-mode.battle-hold-revealed .battle-q-protected {
       filter: none !important;
@@ -11086,7 +11090,8 @@ Retorne APENAS um JSON válido neste formato:
     // =========================================================================
     let battleAntiCheatActive = false;
     let battleBlackoutReleaseTimer = null;
-    let battleHoldToReadMode = false;
+    const isBattleMobileDevice = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "") || (window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+    let battleHoldToReadMode = isBattleMobileDevice;
     let battleLastViewportH = (window.visualViewport ? window.visualViewport.height : window.innerHeight);
 
     function ensureBattleBlackoutEl() {
@@ -11113,8 +11118,94 @@ Retorne APENAS um JSON válido neste formato:
       return el;
     }
 
+    let battleLastCheatLogTs = 0;
+    let battleLastCheatLogReason = "";
+
+    function logBattleAntiCheatEvent(reasonText) {
+      try {
+        if (!battleAntiCheatActive || !battleActiveRoomId || battleSpectatorMode) return;
+        const room = battleRoomsCache[battleActiveRoomId];
+        if (!room || room.status !== "running") return;
+        const now = Date.now();
+        const reason = String(reasonText || "Tentativa de captura / saída de tela").trim();
+        if (reason === battleLastCheatLogReason && (now - battleLastCheatLogTs) < 1500) return;
+        battleLastCheatLogTs = now;
+        battleLastCheatLogReason = reason;
+
+        const uKey = typeof activeAccountKey !== "undefined" ? activeAccountKey : "desconhecido";
+        const pObj = (room.players && room.players[uKey]) ? room.players[uKey] : null;
+        const uName = (pObj && pObj.nome) || (typeof getDisplayName === "function" ? getDisplayName(uKey) : uKey);
+        const qNum = (typeof battleCurrentQIdx === "number" ? battleCurrentQIdx + 1 : 1);
+        const logId = "log_" + now + "_" + Math.random().toString(36).slice(2, 6);
+        const entry = {
+          id: logId,
+          userKey: uKey,
+          userName: uName,
+          reason: reason,
+          questaoNum: qNum,
+          device: isBattleMobileDevice ? "Celular" : "PC",
+          time: new Date(now).toLocaleTimeString("pt-BR"),
+          ts: now
+        };
+
+        if (!room.cheatLogs || typeof room.cheatLogs !== "object") room.cheatLogs = {};
+        room.cheatLogs[logId] = entry;
+        try { localStorage.setItem(BATTLE_LOCAL_FALLBACK_KEY, JSON.stringify(battleRoomsCache)); } catch (_) {}
+
+        if (CLOUD_CONFIG && CLOUD_CONFIG.enabled && CLOUD_CONFIG.url) {
+          const base = CLOUD_CONFIG.url.replace(/\/+$/, "");
+          const logUrl = `${base}/battleRooms/${encodeURIComponent(room.id)}/cheatLogs/${encodeURIComponent(logId)}.json`;
+          fetch(logUrl, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(entry)
+          }).catch(() => {});
+        }
+      } catch (_) {}
+    }
+
+    function buildAdminCheatLogsHtml(room) {
+      const logsObj = (room && room.cheatLogs && typeof room.cheatLogs === "object") ? room.cheatLogs : {};
+      const logs = Object.values(logsObj).filter(Boolean).sort((a, b) => (b.ts || 0) - (a.ts || 0));
+      if (!logs.length) {
+        return `
+          <div style="margin-top:10px; padding:8px 10px; border-radius:10px; background:rgba(16,185,129,0.08); border:1px solid rgba(16,185,129,0.35); font-size:0.78rem; color:#6ee7b7;">
+            ✅ <strong>Auditoria Anti-Cola / Prints:</strong> Nenhuma tentativa de print, Google IA ou saída de tela registrada nesta sala.
+          </div>
+        `;
+      }
+      const counts = {};
+      logs.forEach((l) => {
+        const k = l.userName || l.userKey || "Jogador";
+        counts[k] = (counts[k] || 0) + 1;
+      });
+      const summaryBadges = Object.entries(counts)
+        .sort((a, b) => b[1] - a[1])
+        .map(([nome, qtd]) => `<span class="save-badge" style="background:rgba(239,68,68,0.2); border-color:#ef4444; color:#fecaca;">🚨 ${nome}: ${qtd} alerta(s)</span>`)
+        .join(" ");
+      const rowsHtml = logs.slice(0, 40).map((l) => `
+        <div style="padding:6px 8px; border-bottom:1px dashed #334155; font-size:0.76rem; color:#e2e8f0;">
+          <strong style="color:#fca5a5;">[${l.time || "--:--"}] ${l.userName || l.userKey}</strong>
+          <span style="color:#94a3b8;">(${l.device || "Dispositivo"} • Q${l.questaoNum || "?"})</span>:
+          <span>${l.reason || "Evento suspeito"}</span>
+        </div>
+      `).join("");
+      return `
+        <div style="margin-top:10px; padding:10px 12px; border-radius:12px; background:rgba(127,29,29,0.22); border:1px solid #ef4444;">
+          <div style="font-size:0.82rem; font-weight:800; color:#fca5a5; margin-bottom:6px;">
+            🚨 Relatório Anti-Cola / Prints (${logs.length} ocorrência(s)) — Visível apenas para ADM / Mestre
+          </div>
+          <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px;">${summaryBadges}</div>
+          <div style="max-height:170px; overflow-y:auto; background:#020617; border:1px solid #334155; border-radius:8px; padding:4px 6px;">
+            ${rowsHtml}
+          </div>
+        </div>
+      `;
+    }
+
     function showBattleBlackout(reasonText, autoReleaseMs = 0) {
       if (!battleAntiCheatActive) return;
+      logBattleAntiCheatEvent(reasonText);
       document.body.classList.add("battle-blackout-now");
       document.body.classList.remove("battle-hold-revealed");
       const el = ensureBattleBlackoutEl();
@@ -11250,14 +11341,30 @@ Retorne APENAS um JSON válido neste formato:
       }
     }, true);
 
-    // 4. CELULAR: Gesto multitoque (2 ou 3 dedos = print por gesto / pinça) -> tela preta IMEDIATA!
+    // 4. CELULAR: Gesto multitoque (2 ou 3 dedos) + borda inferior (Circule para Pesquisar) + touchcancel -> tela preta IMEDIATA!
     document.addEventListener("touchstart", (e) => {
       if (!battleAntiCheatActive) return;
       if (e.touches && e.touches.length >= 2) {
         e.preventDefault();
+        setBattleHoldRevealed(false);
         showBattleBlackout("Gesto multitoque (captura de tela no celular) bloqueado durante a Batalha Online!", 2400);
+        return;
+      }
+      if (e.touches && e.touches.length === 1) {
+        const y = e.touches[0].clientY;
+        const vh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+        if (y >= vh - 42) {
+          setBattleHoldRevealed(false);
+          showBattleBlackout("Toque na barra inferior (Circule para Pesquisar / Google IA) bloqueado durante a Batalha Online!", 2600);
+        }
       }
     }, { passive: false, capture: true });
+
+    document.addEventListener("touchcancel", () => {
+      if (!battleAntiCheatActive) return;
+      setBattleHoldRevealed(false);
+      showBattleBlackout("Gesto do sistema / captura de tela detectado no celular!", 2400);
+    }, true);
 
     // 5. CELULAR: Mudança brusca de viewport (overlay de IA / Circule para Pesquisar / divisão de tela)
     if (window.visualViewport) {
@@ -11602,6 +11709,7 @@ Retorne APENAS um JSON válido neste formato:
                 <button type="button" class="danger" id="btnAdminExcluirSalaAtual">🗑️ Excluir Sala</button>
               </div>
             </div>
+            ${buildAdminCheatLogsHtml(activeRoom)}
           </div>
         ` : "";
 
@@ -12129,7 +12237,7 @@ Retorne APENAS um JSON válido neste formato:
                 return `
                   <div class="history-card" style="border-color:${r.status === "running" ? "#10e0a0" : "#1e293b"};">
                     <div>
-                      <strong class="text-white">${r.nome} <span class="save-badge">${statusBadgeMap[r.status] || r.status}</span></strong>
+                      <strong class="text-white">${r.nome} <span class="save-badge">${statusBadgeMap[r.status] || r.status}</span>${(r.cheatLogs && Object.keys(r.cheatLogs).length) ? ` <span class="save-badge" style="background:rgba(239,68,68,0.25); border-color:#ef4444; color:#fecaca;">🚨 ${Object.keys(r.cheatLogs).length} alerta(s) anti-cola</span>` : ""}</strong>
                       <div class="sub">Anfitrião: ${r.hostNome} • Jogadores: ${pCount} • ${r.qtdQuestoes}Q • Aposta: ${r.aposta || 0} pts</div>
                     </div>
                     <div style="display:flex; gap:8px; flex-wrap:wrap;">
