@@ -1220,6 +1220,33 @@
 
   
     /* === BATALHA ONLINE + CHAT FLUTUANTE === */
+    @keyframes battleOpenPulse {
+      0%, 100% {
+        box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.45), 0 14px 36px -10px rgba(245, 158, 11, 0.4);
+      }
+      50% {
+        box-shadow: 0 0 0 6px rgba(245, 158, 11, 0), 0 18px 44px -8px rgba(16, 224, 160, 0.55);
+      }
+    }
+    .battle-open-rooms-panel {
+      border: 2px solid #f59e0b !important;
+      background: linear-gradient(135deg, rgba(15, 23, 42, 0.98) 0%, rgba(30, 41, 59, 0.92) 100%) !important;
+    }
+    .battle-open-rooms-panel.has-open-rooms {
+      border: 2.5px solid #fbbf24 !important;
+      background: linear-gradient(135deg, rgba(120, 53, 15, 0.32) 0%, rgba(15, 23, 42, 0.98) 52%, rgba(6, 78, 59, 0.28) 100%) !important;
+      animation: battleOpenPulse 2s infinite ease-in-out;
+    }
+    .battle-open-room-card {
+      background: linear-gradient(135deg, #0b1324 0%, #13203a 100%) !important;
+      border: 2px solid #f59e0b !important;
+      box-shadow: 0 8px 24px -8px rgba(245, 158, 11, 0.35);
+    }
+    .battle-rejoin-panel {
+      border: 2.5px solid #10e0a0 !important;
+      background: linear-gradient(135deg, rgba(6, 78, 59, 0.42) 0%, rgba(15, 23, 42, 0.98) 65%) !important;
+      box-shadow: 0 0 28px rgba(16, 224, 160, 0.32);
+    }
     .battle-mode-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -3869,13 +3896,15 @@ function formatarAlternativa(alt, idx = null) {
       return EDITAL_PMPE_COMPLETO[fallbackIdx % EDITAL_PMPE_COMPLETO.length];
     }
 
-    async function callGeminiAI(promptText, timeoutMs = 35000) {
+    async function callGeminiAI(promptText, timeoutMs = 45000) {
       const apiKey = (root.aiConfig && root.aiConfig.apiKey) ? root.aiConfig.apiKey.trim() : "";
       if (!apiKey) return null;
       const preferredModel = (root.aiConfig && root.aiConfig.model) ? root.aiConfig.model : "gemini-2.5-flash";
       const candidateModels = [...new Set([
         preferredModel,
         "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
+        "gemini-2.0-flash-lite",
         "gemini-2.0-flash",
         "gemini-flash-latest"
       ])];
@@ -3902,8 +3931,13 @@ function formatarAlternativa(alt, idx = null) {
               if (root.aiConfig) root.aiConfig.model = mName;
               break;
             }
-            if ([429, 500, 502, 503, 504].includes(res.status) && attempt === 0) {
-              await new Promise(r => setTimeout(r, 1200));
+            if (res.status === 429) {
+              // Em 429 (limite de cota), aguarda 2.5s e pula rapidamente para o próximo modelo com cota livre
+              await new Promise(r => setTimeout(r, 2500));
+              break;
+            }
+            if ([500, 502, 503, 504].includes(res.status) && attempt === 0) {
+              await new Promise(r => setTimeout(r, 1500));
               continue;
             }
             break;
@@ -3911,7 +3945,7 @@ function formatarAlternativa(alt, idx = null) {
             if (timer) clearTimeout(timer);
             lastErrStatus = 504;
             if (attempt === 0) {
-              await new Promise(r => setTimeout(r, 1000));
+              await new Promise(r => setTimeout(r, 1200));
               continue;
             }
           }
@@ -3919,7 +3953,13 @@ function formatarAlternativa(alt, idx = null) {
         if (res && res.ok) break;
         if (res && ![404, 429, 500, 502, 503, 504].includes(res.status)) break;
       }
-      if (!res || !res.ok) throw new Error(`Gemini API HTTP ${lastErrStatus || (res ? res.status : 0)}`);
+      if (!res || !res.ok) {
+        const code = lastErrStatus || (res ? res.status : 0);
+        if (code === 429) {
+          throw new Error("Limite de cota da chave Gemini atingido (HTTP 429). Aguarde 1 minuto e tente novamente, ou troque a chave da API em Painel Mestre → Motor IA.");
+        }
+        throw new Error(`Gemini API HTTP ${code}`);
+      }
       const data = await res.json();
       const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
       if (!rawText) return null;
@@ -10613,7 +10653,31 @@ Retorne APENAS um JSON válido com esta estrutura exata:
       `;
     }
 
+    let battleCheatLogsCache = {};
+
+    function getBattleCheatLogsUrl(roomId, logId) {
+      const base = CLOUD_CONFIG.url.replace(/\/+$/, "");
+      if (roomId && logId) return `${base}/battleCheatLogs/${encodeURIComponent(roomId)}/${encodeURIComponent(logId)}.json`;
+      if (roomId) return `${base}/battleCheatLogs/${encodeURIComponent(roomId)}.json`;
+      return `${base}/battleCheatLogs.json`;
+    }
+
+    async function fetchBattleCheatLogsOnline() {
+      try {
+        if (CLOUD_CONFIG.enabled && CLOUD_CONFIG.url) {
+          const res = await fetch(getBattleCheatLogsUrl(), { cache: "no-store" });
+          if (res.ok) {
+            const data = await res.json();
+            battleCheatLogsCache = (data && typeof data === "object") ? data : {};
+            return battleCheatLogsCache;
+          }
+        }
+      } catch (_) {}
+      return battleCheatLogsCache;
+    }
+
     async function fetchBattleRoomsOnline() {
+      fetchBattleCheatLogsOnline().catch(() => {});
       try {
         if (CLOUD_CONFIG.enabled && CLOUD_CONFIG.url) {
           const res = await fetch(getBattleCloudUrl(), { cache: "no-store" });
@@ -11148,14 +11212,16 @@ Retorne APENAS um JSON válido neste formato:
           ts: now
         };
 
+        if (!battleCheatLogsCache[room.id] || typeof battleCheatLogsCache[room.id] !== "object") {
+          battleCheatLogsCache[room.id] = {};
+        }
+        battleCheatLogsCache[room.id][logId] = entry;
         if (!room.cheatLogs || typeof room.cheatLogs !== "object") room.cheatLogs = {};
         room.cheatLogs[logId] = entry;
         try { localStorage.setItem(BATTLE_LOCAL_FALLBACK_KEY, JSON.stringify(battleRoomsCache)); } catch (_) {}
 
         if (CLOUD_CONFIG && CLOUD_CONFIG.enabled && CLOUD_CONFIG.url) {
-          const base = CLOUD_CONFIG.url.replace(/\/+$/, "");
-          const logUrl = `${base}/battleRooms/${encodeURIComponent(room.id)}/cheatLogs/${encodeURIComponent(logId)}.json`;
-          fetch(logUrl, {
+          fetch(getBattleCheatLogsUrl(room.id, logId), {
             method: "PUT",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(entry)
@@ -11164,9 +11230,19 @@ Retorne APENAS um JSON válido neste formato:
       } catch (_) {}
     }
 
+    function getRoomCheatLogsList(room) {
+      const merged = {};
+      if (room && room.cheatLogs && typeof room.cheatLogs === "object") {
+        Object.assign(merged, room.cheatLogs);
+      }
+      if (room && room.id && battleCheatLogsCache[room.id] && typeof battleCheatLogsCache[room.id] === "object") {
+        Object.assign(merged, battleCheatLogsCache[room.id]);
+      }
+      return Object.values(merged).filter(Boolean).sort((a, b) => (b.ts || 0) - (a.ts || 0));
+    }
+
     function buildAdminCheatLogsHtml(room) {
-      const logsObj = (room && room.cheatLogs && typeof room.cheatLogs === "object") ? room.cheatLogs : {};
-      const logs = Object.values(logsObj).filter(Boolean).sort((a, b) => (b.ts || 0) - (a.ts || 0));
+      const logs = getRoomCheatLogsList(room);
       if (!logs.length) {
         return `
           <div style="margin-top:10px; padding:8px 10px; border-radius:10px; background:rgba(16,185,129,0.08); border:1px solid rgba(16,185,129,0.35); font-size:0.78rem; color:#6ee7b7;">
@@ -11308,7 +11384,7 @@ Retorne APENAS um JSON válido neste formato:
         return;
       }
 
-      const isPreCaptureModifier = (e.key === "Meta" || e.key === "OS" || e.metaKey || e.key === "PrintScreen" || e.keyCode === 44);
+      const isPreCaptureModifier = (e.key === "Meta" || e.key === "OS" || e.metaKey || e.key === "PrintScreen" || e.keyCode === 44 || e.key === "AudioVolumeDown" || e.key === "AudioVolumeUp" || e.key === "VolumeDown" || e.key === "VolumeUp");
       const isCtrlShiftCombo = (e.ctrlKey && e.shiftKey);
       const isAltCombo = (e.altKey && !inChat);
       const isDevTools = (e.key === "F12" || (e.ctrlKey && e.shiftKey && ["i", "j", "c"].includes(key)));
@@ -12125,6 +12201,7 @@ Retorne APENAS um JSON válido neste formato:
         .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
       const openRooms = allRooms.filter(r => r.status === "waiting");
       const ongoingRooms = allRooms.filter(r => r.status === "generating" || r.status === "prep" || r.status === "running");
+      const myOngoingRooms = ongoingRooms.filter(r => r.players && r.players[userKey]);
       const finishedRooms = allRooms.filter(r => r.status === "finished").slice(0, 8);
 
       const statusBadgeMap = {
@@ -12135,7 +12212,73 @@ Retorne APENAS um JSON válido neste formato:
         finished: "⚪ Finalizada"
       };
 
+      const myRejoinBannerHtml = myOngoingRooms.length > 0 ? `
+        <div class="panel battle-rejoin-panel">
+          <div class="row-controls" style="margin-bottom:8px;">
+            <div>
+              <div class="timer-kicker" style="color:#10e0a0; border-left-color:#10e0a0; margin-bottom:4px;">⚡ BATALHA EM ANDAMENTO • RETORNO LIBERADO</div>
+              <strong class="text-white text-lg">⚔️ Você está em uma batalha ativa! Volte a qualquer momento</strong>
+              <div class="sub">Você saiu no meio da partida, mas sua vaga e respostas continuam salvas na nuvem.</div>
+            </div>
+          </div>
+          ${myOngoingRooms.map(r => {
+            const pCount = Object.keys(r.players || {}).length;
+            return `
+              <div class="history-card" style="border:2px solid #10e0a0; background:#071923;">
+                <div>
+                  <strong class="text-white">🔥 ${r.nome} <span class="save-badge cloud-ok">${statusBadgeMap[r.status] || r.status}</span></strong>
+                  <div class="sub">Jogadores: <strong>${pCount}</strong> • ${r.qtdQuestoes}Q (${r.tempoPorQuestaoMin} min/Q) • Aposta: <strong>${r.aposta > 0 ? `${r.aposta} pts` : "Grátis"}</strong></div>
+                </div>
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                  <button type="button" class="success" data-rejoin-room="${r.id}" style="padding:11px 18px; font-size:0.9rem;">🚀 Voltar para a Batalha Agora →</button>
+                </div>
+              </div>
+            `;
+          }).join("")}
+        </div>
+      ` : "";
+
+      const openRoomsHighlightHtml = `
+        <div class="panel battle-open-rooms-panel ${openRooms.length > 0 ? "has-open-rooms" : ""}">
+          <div class="row-controls" style="margin-bottom:8px;">
+            <div>
+              <div class="timer-kicker" style="margin-bottom:4px; color:${openRooms.length > 0 ? "#fde047" : "#fbbf24"};">
+                ${openRooms.length > 0 ? "🔥 SALA ABERTA AGORA • JOGADORES AGUARDANDO!" : "🌐 SALAS ABERTAS NA ARENA"}
+              </div>
+              <strong class="text-white text-lg">
+                ${openRooms.length > 0 ? `🚨 ${openRooms.length} Sala(s) Aberta(s) Esperando Jogadores!` : "🌐 Salas Abertas Aguardando Jogadores (0)"}
+              </strong>
+              <div class="sub">${openRooms.length > 0 ? "Clique em Entrar Agora para disputar em tempo real ou copie o link para chamar seu pelotão." : "Nenhuma sala aberta no momento. Crie a primeira sala abaixo e convoque seus oponentes!"}</div>
+            </div>
+            <div style="display:flex; gap:8px; align-items:center;">
+              ${openRooms.length > 0 ? `<span class="save-badge" style="background:rgba(245,158,11,0.28); border-color:#fde047; color:#fef08a; font-weight:900;">🟢 ${openRooms.length} ABERTA(S)</span>` : ""}
+              <button type="button" id="btnAtualizarSalasTop">🔄 Atualizar</button>
+            </div>
+          </div>
+          ${openRooms.length === 0 ? "" : openRooms.map(r => {
+            const pCount = Object.keys(r.players || {}).length;
+            const cheio = pCount >= (r.maxPlayers || 4);
+            const jaEstou = Boolean(r.players && r.players[userKey]);
+            return `
+              <div class="history-card battle-open-room-card">
+                <div>
+                  <strong class="text-white" style="font-size:1.02rem;">⚔️ ${r.nome} <span class="save-badge" style="background:rgba(245,158,11,0.22); border-color:#fbbf24; color:#fde68a;">${r.modoLabel}</span></strong>
+                  <div class="sub" style="color:#cbd5e1;">Anfitrião: <strong class="text-white">${r.hostNome}</strong> • Jogadores: <strong style="color:#10e0a0;">${pCount}/${r.maxPlayers}</strong> • ${r.qtdQuestoes}Q (${r.tempoPorQuestaoMin} min/Q) • Aposta: <strong style="color:#fbbf24;">${r.aposta > 0 ? `${r.aposta} pts` : "Grátis"}</strong></div>
+                </div>
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                  <button type="button" class="primary" data-copy-room-link="${r.id}">🔗 Copiar Link</button>
+                  <button type="button" class="${jaEstou ? "success" : "warn"}" data-join-room="${r.id}" ${cheio && !jaEstou ? "disabled" : ""} style="padding:10px 18px; font-weight:900;">${jaEstou ? "↩️ Voltar à Sala →" : (cheio ? "Sala Cheia" : "⚡ Entrar Agora →")}</button>
+                  ${isAdminOrMaster ? `<button type="button" class="danger" data-admin-del-room="${r.id}">🗑️ Excluir</button>` : ""}
+                </div>
+              </div>
+            `;
+          }).join("")}
+        </div>
+      `;
+
       mainContent.innerHTML = `
+        ${myRejoinBannerHtml}
+        ${openRoomsHighlightHtml}
         <div class="panel" style="border-color:#f59e0b;">
           <div class="row-controls">
             <div>
@@ -12204,27 +12347,7 @@ Retorne APENAS um JSON válido neste formato:
           </div>
         </div>
 
-        <div class="panel">
-          <strong class="text-white text-base">🌐 Salas Abertas Aguardando Jogadores (${openRooms.length})</strong>
-          <div class="sub">Entre em uma sala aberta ou copie o link direto para convidar outros candidatos.</div>
-          ${openRooms.length === 0 ? `<div class="sub" style="margin-top:10px;">Nenhuma sala aberta no momento. Crie a primeira sala acima!</div>` : openRooms.map(r => {
-            const pCount = Object.keys(r.players || {}).length;
-            const cheio = pCount >= (r.maxPlayers || 4);
-            return `
-              <div class="history-card">
-                <div>
-                  <strong class="text-white">⚔️ ${r.nome} <span class="save-badge">${r.modoLabel}</span></strong>
-                  <div class="sub">Anfitrião: ${r.hostNome} • Jogadores: <strong>${pCount}/${r.maxPlayers}</strong> • ${r.qtdQuestoes}Q (${r.tempoPorQuestaoMin} min/Q) • Aposta: <strong>${r.aposta > 0 ? `${r.aposta} pts` : "Grátis"}</strong></div>
-                </div>
-                <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                  <button type="button" class="primary" data-copy-room-link="${r.id}">🔗 Link</button>
-                  <button type="button" class="warn" data-join-room="${r.id}" ${cheio ? "disabled" : ""}>${cheio ? "Sala Cheia" : "Entrar →"}</button>
-                  ${isAdminOrMaster ? `<button type="button" class="danger" data-admin-del-room="${r.id}">🗑️ Excluir</button>` : ""}
-                </div>
-              </div>
-            `;
-          }).join("")}
-        </div>
+
 
         ${isAdminOrMaster ? `
           <div class="panel" style="border-color:#38bdf8;">
@@ -12237,7 +12360,7 @@ Retorne APENAS um JSON válido neste formato:
                 return `
                   <div class="history-card" style="border-color:${r.status === "running" ? "#10e0a0" : "#1e293b"};">
                     <div>
-                      <strong class="text-white">${r.nome} <span class="save-badge">${statusBadgeMap[r.status] || r.status}</span>${(r.cheatLogs && Object.keys(r.cheatLogs).length) ? ` <span class="save-badge" style="background:rgba(239,68,68,0.25); border-color:#ef4444; color:#fecaca;">🚨 ${Object.keys(r.cheatLogs).length} alerta(s) anti-cola</span>` : ""}</strong>
+                      <strong class="text-white">${r.nome} <span class="save-badge">${statusBadgeMap[r.status] || r.status}</span>${(getRoomCheatLogsList(r).length) ? ` <span class="save-badge" style="background:rgba(239,68,68,0.25); border-color:#ef4444; color:#fecaca;">🚨 ${getRoomCheatLogsList(r).length} alerta(s) anti-cola</span>` : ""}</strong>
                       <div class="sub">Anfitrião: ${r.hostNome} • Jogadores: ${pCount} • ${r.qtdQuestoes}Q • Aposta: ${r.aposta || 0} pts</div>
                     </div>
                     <div style="display:flex; gap:8px; flex-wrap:wrap;">
@@ -12361,25 +12484,80 @@ Retorne APENAS um JSON válido neste formato:
         renderAll();
       };
 
+      const btnAtualizarTop = document.getElementById("btnAtualizarSalasTop");
+      if (btnAtualizarTop) {
+        btnAtualizarTop.onclick = async () => {
+          await fetchBattleRoomsOnline();
+          renderAll();
+        };
+      }
+
+      mainContent.querySelectorAll("[data-rejoin-room]").forEach(btn => {
+        btn.onclick = async () => {
+          unlockBattleAudio();
+          const rid = btn.getAttribute("data-rejoin-room");
+          await fetchBattleRoomsOnline();
+          const r = battleRoomsCache[rid];
+          if (!r) {
+            battleErrorMsg = "Sala não encontrada ou já removida.";
+            renderAll();
+            return;
+          }
+          if (r.status === "running" && r.startedAt && r.tempoPorQuestaoMin) {
+            const elapsedSec = Math.max(0, Math.floor((Date.now() - r.startedAt) / 1000));
+            const perQSec = Math.max(10, (Number(r.tempoPorQuestaoMin) || 2) * 60);
+            const totalQ = (r.questoes || []).length || Number(r.qtdQuestoes) || 1;
+            battleCurrentQIdx = Math.min(totalQ - 1, Math.floor(elapsedSec / perQSec));
+          }
+          battleActiveRoomId = rid;
+          battleSpectatorMode = false;
+          battleChatMinimized = false;
+          battleErrorMsg = "";
+          renderAll();
+        };
+      });
+
       mainContent.querySelectorAll("[data-join-room]").forEach(btn => {
         btn.onclick = async () => {
           unlockBattleAudio();
           const rid = btn.getAttribute("data-join-room");
           await fetchBattleRoomsOnline();
           const r = battleRoomsCache[rid];
-          if (!r || r.status !== "waiting") {
+          if (!r) {
+            battleErrorMsg = "Esta sala foi encerrada.";
+            renderAll();
+            return;
+          }
+          const alreadyInRoom = Boolean(r.players && r.players[userKey]);
+          if (r.status !== "waiting") {
+            if (alreadyInRoom && r.status !== "finished") {
+              if (r.status === "running" && r.startedAt && r.tempoPorQuestaoMin) {
+                const elapsedSec = Math.max(0, Math.floor((Date.now() - r.startedAt) / 1000));
+                const perQSec = Math.max(10, (Number(r.tempoPorQuestaoMin) || 2) * 60);
+                const totalQ = (r.questoes || []).length || Number(r.qtdQuestoes) || 1;
+                battleCurrentQIdx = Math.min(totalQ - 1, Math.floor(elapsedSec / perQSec));
+              }
+              battleActiveRoomId = rid;
+              battleSpectatorMode = false;
+              battleChatMinimized = false;
+              battleErrorMsg = "";
+              renderAll();
+              return;
+            }
             battleErrorMsg = "Esta sala já iniciou ou foi encerrada.";
             renderAll();
             return;
           }
-          if ((Number(r.aposta) || 0) > myCoins) {
+          if (!alreadyInRoom && (Number(r.aposta) || 0) > myCoins) {
             battleErrorMsg = `Esta sala exige aposta de ${r.aposta} pts, mas você tem ${myCoins} pts.`;
             renderAll();
             return;
           }
           if (!r.players) r.players = {};
-          r.players[userKey] = { key: userKey, apelido: displayName, joinedAt: Date.now(), respostas: {}, finished: false };
-          await saveBattleRoomOnline(r);
+          if (!alreadyInRoom) {
+            r.players[userKey] = { key: userKey, apelido: displayName, joinedAt: Date.now(), respostas: {}, finished: false };
+            await saveBattleRoomOnline(r);
+          }
           battleActiveRoomId = rid;
           battleSpectatorMode = false;
           battleChatMinimized = false;
