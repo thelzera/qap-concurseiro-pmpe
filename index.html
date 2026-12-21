@@ -3897,68 +3897,85 @@ function formatarAlternativa(alt, idx = null) {
     }
 
     async function callGeminiAI(promptText, timeoutMs = 45000) {
-      const apiKey = (root.aiConfig && root.aiConfig.apiKey) ? root.aiConfig.apiKey.trim() : "";
-      if (!apiKey) return null;
+      const rawKeyStr = (root.aiConfig && root.aiConfig.apiKey) ? root.aiConfig.apiKey.trim() : "";
+      if (!rawKeyStr) return null;
+      const apiKeys = rawKeyStr.split(/[\s,;]+/).map(k => k.trim()).filter(Boolean);
+      if (apiKeys.length === 0) return null;
+
       const preferredModel = (root.aiConfig && root.aiConfig.model) ? root.aiConfig.model : "gemini-2.5-flash";
       const candidateModels = [...new Set([
         preferredModel,
-        "gemini-2.5-flash",
         "gemini-2.5-flash-lite",
+        "gemini-2.5-flash",
         "gemini-2.0-flash-lite",
         "gemini-2.0-flash",
+        "gemini-1.5-flash",
+        "gemini-1.5-flash-8b",
         "gemini-flash-latest"
       ])];
       let res = null;
       let lastErrStatus = 0;
-      for (const mName of candidateModels) {
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(mName)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-        for (let attempt = 0; attempt < 2; attempt++) {
-          const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
-          const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
-          try {
-            res = await fetch(url, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              signal: ctrl ? ctrl.signal : undefined,
-              body: JSON.stringify({
-                contents: [{ parts: [{ text: promptText }] }],
-                generationConfig: { responseMimeType: "application/json", temperature: 0.7 }
-              })
-            });
-            lastErrStatus = res.status;
-            if (timer) clearTimeout(timer);
-            if (res.ok) {
-              if (root.aiConfig) root.aiConfig.model = mName;
+      let lastErrDetail = "";
+
+      for (const apiKey of apiKeys) {
+        for (const mName of candidateModels) {
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(mName)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+          for (let attempt = 0; attempt < 2; attempt++) {
+            const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+            const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+            try {
+              res = await fetch(url, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                signal: ctrl ? ctrl.signal : undefined,
+                body: JSON.stringify({
+                  contents: [{ parts: [{ text: promptText }] }],
+                  generationConfig: { responseMimeType: "application/json", temperature: 0.7 }
+                })
+              });
+              lastErrStatus = res.status;
+              if (timer) clearTimeout(timer);
+              if (res.ok) {
+                if (root.aiConfig) root.aiConfig.model = mName;
+                break;
+              }
+              try {
+                const errJson = await res.clone().json();
+                if (errJson && errJson.error && errJson.error.message) {
+                  lastErrDetail = errJson.error.message;
+                }
+              } catch (_) {}
+              if (res.status === 429) {
+                await new Promise(r => setTimeout(r, 1200));
+                break;
+              }
+              if ([500, 502, 503, 504].includes(res.status) && attempt === 0) {
+                await new Promise(r => setTimeout(r, 1200));
+                continue;
+              }
               break;
-            }
-            if (res.status === 429) {
-              // Em 429 (limite de cota), aguarda 2.5s e pula rapidamente para o próximo modelo com cota livre
-              await new Promise(r => setTimeout(r, 2500));
-              break;
-            }
-            if ([500, 502, 503, 504].includes(res.status) && attempt === 0) {
-              await new Promise(r => setTimeout(r, 1500));
-              continue;
-            }
-            break;
-          } catch (netErr) {
-            if (timer) clearTimeout(timer);
-            lastErrStatus = 504;
-            if (attempt === 0) {
-              await new Promise(r => setTimeout(r, 1200));
-              continue;
+            } catch (netErr) {
+              if (timer) clearTimeout(timer);
+              lastErrStatus = 504;
+              if (attempt === 0) {
+                await new Promise(r => setTimeout(r, 1000));
+                continue;
+              }
             }
           }
+          if (res && res.ok) break;
+          if (res && ![404, 429, 500, 502, 503, 504].includes(res.status)) break;
         }
         if (res && res.ok) break;
-        if (res && ![404, 429, 500, 502, 503, 504].includes(res.status)) break;
       }
+
       if (!res || !res.ok) {
         const code = lastErrStatus || (res ? res.status : 0);
         if (code === 429) {
-          throw new Error("Limite de cota da chave Gemini atingido (HTTP 429). Aguarde 1 minuto e tente novamente, ou troque a chave da API em Painel Mestre → Motor IA.");
+          const detailShort = lastErrDetail ? ` (${lastErrDetail.slice(0, 140)})` : "";
+          throw new Error(`Limite de cota da chave Gemini atingido (HTTP 429)${detailShort}. A chave atual esgotou o limite gratuito do Google AI Studio — troque a chave ou adicione mais de uma chave separada por vírgula em Painel Mestre → Motor IA.`);
         }
-        throw new Error(`Gemini API HTTP ${code}`);
+        throw new Error(`Gemini API HTTP ${code}${lastErrDetail ? `: ${lastErrDetail.slice(0, 140)}` : ""}`);
       }
       const data = await res.json();
       const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
@@ -5909,9 +5926,40 @@ Retorne APENAS um JSON válido no formato:
         tabLabels: remoteNewer
           ? { ...DEFAULT_TAB_LABELS, ...(remotePayload.tabLabels || {}) }
           : { ...DEFAULT_TAB_LABELS, ...(localData.tabLabels || {}) },
-        cursos: remoteNewer
-          ? (Array.isArray(remotePayload.cursos) && remotePayload.cursos.length ? remotePayload.cursos : (localData.cursos || JSON.parse(JSON.stringify(DEFAULT_CURSOS_CATALOG))))
-          : (Array.isArray(localData.cursos) && localData.cursos.length ? localData.cursos : (remotePayload.cursos || JSON.parse(JSON.stringify(DEFAULT_CURSOS_CATALOG)))),
+        deletedCursosIds: [...new Set([...(localData.deletedCursosIds || []), ...(remotePayload.deletedCursosIds || [])])],
+        cursos: (() => {
+          const delSet = new Set([...(localData.deletedCursosIds || []), ...(remotePayload.deletedCursosIds || [])]);
+          const map = new Map();
+          const applyList = (arr) => {
+            (Array.isArray(arr) ? arr : []).forEach(c => {
+              if (!c || !c.id || delSet.has(c.id)) return;
+              const prev = map.get(c.id);
+              if (!prev || (c.updatedAt || 0) >= (prev.updatedAt || 0)) {
+                map.set(c.id, c);
+              }
+            });
+          };
+          applyList(DEFAULT_CURSOS_CATALOG);
+          if (remoteNewer) {
+            applyList(localData.cursos);
+            applyList(remotePayload.cursos);
+          } else {
+            applyList(remotePayload.cursos);
+            applyList(localData.cursos);
+          }
+          return Array.from(map.values());
+        })(),
+        courseData: (() => {
+          const out = { ...(remotePayload.courseData || {}) };
+          Object.keys(localData.courseData || {}).forEach(cid => {
+            const loc = localData.courseData[cid];
+            const rem = out[cid];
+            if (!rem || (loc && (loc.updatedAt || 0) >= (rem.updatedAt || 0))) {
+              out[cid] = loc;
+            }
+          });
+          return out;
+        })(),
         motivacaoDiaria: remoteNewer
           ? (remotePayload.motivacaoDiaria || localData.motivacaoDiaria || { data: "", texto: "", fonte: "local" })
           : (localData.motivacaoDiaria || remotePayload.motivacaoDiaria || { data: "", texto: "", fonte: "local" }),
@@ -12740,6 +12788,7 @@ Retorne APENAS um JSON válido neste formato:
         }
 
         ensureCoursesCatalog(root);
+        const nowTs = Date.now();
         if (isEdit) {
           const idx = root.cursos.findIndex(c => c.id === courseToEdit.id);
           if (idx !== -1) {
@@ -12753,13 +12802,15 @@ Retorne APENAS um JSON válido neste formato:
               status,
               descricao,
               fixado,
-              mediaUrl: draftMedia
+              mediaUrl: draftMedia,
+              updatedAt: nowTs
             };
           }
           persistAll(`Curso "${titulo}" atualizado`);
         } else {
+          const newCourseId = `curso_${nowTs}`;
           root.cursos.push({
-            id: `curso_${Date.now()}`,
+            id: newCourseId,
             titulo,
             subtitulo: subtitulo || "Preparatório Completo",
             banca,
@@ -12768,15 +12819,17 @@ Retorne APENAS um JSON válido neste formato:
             status,
             fixado,
             mediaUrl: draftMedia,
-            descricao: descricao || "Cronograma, questões comentadas, simulados, lei seca e batalha online."
+            descricao: descricao || "Cronograma, questões comentadas, simulados, lei seca e batalha online.",
+            updatedAt: nowTs
           });
+          ensureCourseDataObj(newCourseId);
           persistAll(`Curso "${titulo}" adicionado`);
         }
 
         close();
         renderAll();
         if (CLOUD_CONFIG.enabled && CLOUD_CONFIG.url) {
-          syncNow(true);
+          flushCloudPushQueue(`Curso "${titulo}" salvo na nuvem!`, true);
         }
       };
     }
@@ -13004,11 +13057,14 @@ Retorne APENAS um JSON válido neste formato:
           const cObj = root.cursos.find(x => x.id === cid);
           if (!cObj || cid === "curso_pmpe") return;
           openConfirmDeleteModal(`o curso "${cObj.titulo}"`, async () => {
+            if (!Array.isArray(root.deletedCursosIds)) root.deletedCursosIds = [];
+            if (!root.deletedCursosIds.includes(cid)) root.deletedCursosIds.push(cid);
             root.cursos = root.cursos.filter(x => x.id !== cid);
+            if (root.courseData && root.courseData[cid]) delete root.courseData[cid];
             if (activeCourseId === cid) activeCourseId = "curso_pmpe";
             persistAll(`Curso "${cObj.titulo}" excluído`);
             renderAll();
-            if (CLOUD_CONFIG.enabled && CLOUD_CONFIG.url) await syncNow(true);
+            if (CLOUD_CONFIG.enabled && CLOUD_CONFIG.url) await flushCloudPushQueue(`Curso "${cObj.titulo}" excluído na nuvem`, true);
           });
         };
       });
@@ -13025,6 +13081,600 @@ Retorne APENAS um JSON válido neste formato:
 
       // Dispara geração automática da motivação diária da IA se ainda não foi gerada hoje
       ensureDailyMotivationAI(false);
+    }
+
+
+    // =========================================================================
+    // MOTOR DE CURSOS INDEPENDENTES + GERAÇÃO COMPLETA POR IA + EDIÇÃO ADMIN/MESTRE
+    // =========================================================================
+    let customCourseAiLoading = false;
+    let customCourseAiMsg = "";
+    let customCourseAiErr = "";
+    let customCourseSaveMsg = "";
+    let customCourseEditMode = false;
+    let customCourseSelectedSemana = 1;
+    let customCourseUserAnswers = {};
+
+    function ensureCourseDataObj(courseId) {
+      if (!root.courseData || typeof root.courseData !== "object") root.courseData = {};
+      if (!root.courseData[courseId]) {
+        root.courseData[courseId] = {
+          updatedAt: Date.now(),
+          cronograma: [],
+          assuntos: [],
+          leis: [],
+          questoes: [],
+          simulados: []
+        };
+      }
+      const cd = root.courseData[courseId];
+      if (!Array.isArray(cd.cronograma)) cd.cronograma = [];
+      if (!Array.isArray(cd.assuntos)) cd.assuntos = [];
+      if (!Array.isArray(cd.leis)) cd.leis = [];
+      if (!Array.isArray(cd.questoes)) cd.questoes = [];
+      if (!Array.isArray(cd.simulados)) cd.simulados = [];
+      return cd;
+    }
+
+    async function saveCustomCourseChangesNow(courseObj) {
+      if (!isCurrentAdmin()) return;
+      const cd = ensureCourseDataObj(courseObj.id);
+      cd.updatedAt = Date.now();
+      persistAll(`Alterações do curso "${courseObj.titulo}" salvas`);
+      customCourseSaveMsg = `✅ Alterações do curso "${courseObj.titulo}" salvas com sucesso!`;
+      renderAll();
+      if (CLOUD_CONFIG.enabled && CLOUD_CONFIG.url) {
+        await flushCloudPushQueue(`Curso "${courseObj.titulo}" salvo na nuvem!`, true);
+      }
+    }
+
+    async function generateFullCustomCourseWithAI(courseObj, targetScope = "ALL") {
+      if (!isCurrentAdmin() || customCourseAiLoading) return;
+      const hasKey = Boolean(root.aiConfig && root.aiConfig.apiKey && root.aiConfig.apiKey.trim());
+      if (!hasKey) {
+        customCourseAiErr = "Configure a chave da API Gemini em Painel Mestre → Motor IA para gerar o conteúdo do curso.";
+        renderAll();
+        return;
+      }
+      customCourseAiLoading = true;
+      customCourseAiErr = "";
+      customCourseAiMsg = `🤖 Gerando conteúdo inédito com IA para ${courseObj.titulo}...`;
+      renderAll();
+
+      try {
+        const cd = ensureCourseDataObj(courseObj.id);
+        const prompt = `Você é um coordenador pedagógico especialista em concursos públicos no Brasil.
+Crie um pacote COMPLETO e INÉDITO de estudos exclusivo para o curso:
+- Nome do Concurso/Curso: "${courseObj.titulo}"
+- Subtítulo/Cargo: "${courseObj.subtitulo || "Preparatório Completo"}"
+- Banca Organizadora: "${courseObj.banca || "Banca Oficial"}"
+- Descrição/Foco: "${courseObj.descricao || ""}"
+- Escopo solicitado: "${targetScope}"
+
+NÃO use conteúdo da PMPE se este curso não for PMPE! Tudo deve ser 100% voltado para "${courseObj.titulo}" e banca "${courseObj.banca}".
+Retorne APENAS um JSON válido com exatamente esta estrutura:
+{
+  "cronograma": [
+    {
+      "numero": 1,
+      "titulo": "Semana 1 — Base do Edital",
+      "dias": [
+        { "dia": "Segunda-Feira", "disciplina": "...", "assunto": "...", "topicos": ["Tópico 1", "Tópico 2", "Exercícios e Resumo"] },
+        { "dia": "Terça-Feira", "disciplina": "...", "assunto": "...", "topicos": ["Tópico 1", "Tópico 2"] },
+        { "dia": "Quarta-Feira", "disciplina": "...", "assunto": "...", "topicos": ["Tópico 1", "Tópico 2"] },
+        { "dia": "Quinta-Feira", "disciplina": "...", "assunto": "...", "topicos": ["Tópico 1", "Tópico 2"] },
+        { "dia": "Sexta-Feira", "disciplina": "...", "assunto": "...", "topicos": ["Tópico 1", "Tópico 2"] },
+        { "dia": "Sábado", "disciplina": "Revisão + Simulado", "assunto": "Revisão Semanal", "topicos": ["Revisão dos erros", "Bateria de questões"] }
+      ]
+    }
+  ],
+  "assuntos": [
+    {
+      "id": "ass_1",
+      "disciplina": "...",
+      "assunto": "...",
+      "resumo": "Resumo objetivo e completo focado na banca...",
+      "pontosChave": ["Ponto 1", "Ponto 2", "Ponto 3"],
+      "pegadinhas": ["Pegadinha típica da banca 1", "Pegadinha 2"]
+    }
+  ],
+  "leis": [
+    {
+      "id": "lei_1",
+      "titulo": "Nome da Lei Principal do Edital",
+      "sigla": "LEI",
+      "link": "https://www.planalto.gov.br/ccivil_03/constituicao/constituicao.htm",
+      "texto": "Art. 1º ... (principais artigos cobrados para este concurso)"
+    }
+  ],
+  "questoes": [
+    {
+      "id": "q_1",
+      "disciplina": "...",
+      "assunto": "...",
+      "enunciado": "Enunciado inédito estilo ${courseObj.banca}...",
+      "alternativas": ["A) ...", "B) ...", "C) ...", "D) ..."],
+      "correta": 0,
+      "explicacoesAlternativas": ["A) Correta: ...", "B) Incorreta: ...", "C) Incorreta: ...", "D) Incorreta: ..."]
+    }
+  ],
+  "simulado": {
+    "id": "sim_1",
+    "titulo": "Simulado Inédito 1 — ${courseObj.titulo}",
+    "banca": "${courseObj.banca}",
+    "questoes": [
+      {
+        "numero": 1,
+        "disciplina": "...",
+        "enunciado": "Questão de simulado...",
+        "alternativas": ["A) ...", "B) ...", "C) ...", "D) ..."],
+        "correta": 1,
+        "explicacoesAlternativas": ["A) Incorreta...", "B) Correta...", "C) Incorreta...", "D) Incorreta..."]
+      }
+    ]
+  }
+}
+Gere pelo menos 1 semana completa no cronograma (6 dias), 4 assuntos resumidos, 3 leis secas essenciais, 6 questões comentadas e 1 simulado com 6 questões comentadas.`;
+
+        const aiData = await callGeminiAI(prompt, 55000);
+        if (!aiData || typeof aiData !== "object") {
+          throw new Error("A IA não retornou dados válidos. Tente novamente.");
+        }
+
+        if (Array.isArray(aiData.cronograma) && aiData.cronograma.length > 0 && (targetScope === "ALL" || targetScope === "CRONOGRAMA")) {
+          const baseNum = cd.cronograma.length;
+          aiData.cronograma.forEach((sem, i) => {
+            cd.cronograma.push({
+              numero: baseNum + i + 1,
+              titulo: sem.titulo || `Semana ${baseNum + i + 1}`,
+              dias: Array.isArray(sem.dias) ? sem.dias : []
+            });
+          });
+        }
+        if (Array.isArray(aiData.assuntos) && aiData.assuntos.length > 0 && (targetScope === "ALL" || targetScope === "ASSUNTOS_RESUMIDOS")) {
+          aiData.assuntos.forEach((a, i) => {
+            cd.assuntos.push({
+              id: `ass_${Date.now()}_${i}`,
+              disciplina: a.disciplina || "Geral",
+              assunto: a.assunto || `Assunto ${cd.assuntos.length + 1}`,
+              resumo: a.resumo || "",
+              pontosChave: Array.isArray(a.pontosChave) ? a.pontosChave : [],
+              pegadinhas: Array.isArray(a.pegadinhas) ? a.pegadinhas : []
+            });
+          });
+        }
+        if (Array.isArray(aiData.leis) && aiData.leis.length > 0 && (targetScope === "ALL" || targetScope === "LEI_SECA")) {
+          aiData.leis.forEach((l, i) => {
+            cd.leis.push({
+              id: `lei_${Date.now()}_${i}`,
+              titulo: l.titulo || `Lei ${cd.leis.length + 1}`,
+              sigla: l.sigla || "LEI",
+              link: l.link || "https://www.planalto.gov.br",
+              texto: l.texto || ""
+            });
+          });
+        }
+        if (Array.isArray(aiData.questoes) && aiData.questoes.length > 0 && (targetScope === "ALL" || targetScope === "QUESTOES_CRONOGRAMA")) {
+          aiData.questoes.forEach((q, i) => {
+            if (!q || !q.enunciado || !Array.isArray(q.alternativas)) return;
+            cd.questoes.push({
+              id: `q_${Date.now()}_${i}`,
+              disciplina: q.disciplina || "Geral",
+              assunto: q.assunto || "Edital",
+              enunciado: q.enunciado,
+              alternativas: q.alternativas.map((a, idx) => formatarAlternativa(a, idx)),
+              correta: Math.max(0, Math.min(q.alternativas.length - 1, Number(q.correta) || 0)),
+              explicacoesAlternativas: Array.isArray(q.explicacoesAlternativas) ? q.explicacoesAlternativas : []
+            });
+          });
+        }
+        if (aiData.simulado && Array.isArray(aiData.simulado.questoes) && aiData.simulado.questoes.length > 0 && (targetScope === "ALL" || targetScope === "SIMULADOS")) {
+          cd.simulados.push({
+            id: `sim_${Date.now()}`,
+            titulo: aiData.simulado.titulo || `Simulado ${cd.simulados.length + 1} — ${courseObj.titulo}`,
+            banca: aiData.simulado.banca || courseObj.banca,
+            questoes: aiData.simulado.questoes.map((q, idx) => ({
+              numero: idx + 1,
+              disciplina: q.disciplina || "Geral",
+              enunciado: q.enunciado || "",
+              alternativas: Array.isArray(q.alternativas) ? q.alternativas.map((a, aIdx) => formatarAlternativa(a, aIdx)) : [],
+              correta: Number(q.correta) || 0,
+              explicacoesAlternativas: Array.isArray(q.explicacoesAlternativas) ? q.explicacoesAlternativas : []
+            }))
+          });
+        }
+
+        cd.updatedAt = Date.now();
+        persistAll(`IA gerou conteúdo para ${courseObj.titulo}`);
+        customCourseAiMsg = `✅ Conteúdo inédito gerado pela IA para "${courseObj.titulo}"! Clique em "Salvar Alterações do Curso (Nuvem)" para garantir na nuvem.`;
+        if (CLOUD_CONFIG.enabled && CLOUD_CONFIG.url) {
+          flushCloudPushQueue(`Conteúdo IA de ${courseObj.titulo} salvo`, true);
+        }
+      } catch (err) {
+        customCourseAiErr = (err && err.message) ? err.message : "Erro ao gerar conteúdo com IA.";
+        customCourseAiMsg = "";
+      } finally {
+        customCourseAiLoading = false;
+        renderAll();
+      }
+    }
+
+    function renderCustomCourseModuleView(courseObj, moduleId, ws, displayName) {
+      const mainContent = document.getElementById("mainContent");
+      const isAdmin = isCurrentAdmin();
+      const cd = ensureCourseDataObj(courseObj.id);
+
+      const adminCommandBarHtml = isAdmin ? `
+        <div class="panel" style="border:2px solid #f59e0b; background:linear-gradient(135deg, rgba(120,53,15,0.22) 0%, #0f172a 70%);">
+          <div class="row-controls" style="margin-bottom:8px;">
+            <div>
+              <div class="timer-kicker" style="margin-bottom:4px;">COMANDO DO CURSO • EXCLUSIVO MESTRE / ADMIN</div>
+              <strong class="text-white text-base">🎓 ${courseObj.titulo} <span class="save-badge">${courseObj.banca}</span></strong>
+              <div class="sub">Gere tudo novo pela IA ou modele/edite cada módulo abaixo. Depois clique em Salvar Alterações.</div>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button type="button" class="primary" id="btnCustomCourseGenAll" ${customCourseAiLoading ? "disabled" : ""}>
+                ${customCourseAiLoading ? "⏳ Gerando com IA..." : "🤖 Gerar Tudo Novo com IA"}
+              </button>
+              <button type="button" class="${customCourseEditMode ? "warn" : ""}" id="btnCustomCourseToggleEdit">
+                ${customCourseEditMode ? "✅ Concluir Edição" : "✏️ Modelar / Editar Módulo"}
+              </button>
+              <button type="button" class="success" id="btnCustomCourseSaveCloud" style="font-weight:900;">
+                💾 Salvar Alterações do Curso (Nuvem)
+              </button>
+            </div>
+          </div>
+          ${customCourseAiMsg ? `<div class="msg-ok">${customCourseAiMsg}</div>` : ""}
+          ${customCourseAiErr ? `<div class="msg-err">${customCourseAiErr}</div>` : ""}
+          ${customCourseSaveMsg ? `<div class="msg-ok">${customCourseSaveMsg}</div>` : ""}
+        </div>
+      ` : `
+        <div class="panel" style="border-color:#38bdf8;">
+          <strong class="text-white text-lg">🎓 ${courseObj.titulo} <span class="save-badge">${courseObj.banca}</span></strong>
+          <div class="sub">${courseObj.subtitulo || ""} • Prova: ${courseObj.dataProva || "A definir"}</div>
+        </div>
+      `;
+
+      let moduleHtml = "";
+
+      if (moduleId === "CRONOGRAMA") {
+        moduleHtml = `
+          <div class="panel">
+            <div class="row-controls">
+              <div>
+                <strong class="text-white text-base">📅 Cronograma Exclusivo — ${courseObj.titulo}</strong>
+                <div class="sub">${cd.cronograma.length} semana(s) cadastrada(s) para este curso.</div>
+              </div>
+              ${isAdmin ? `<button type="button" class="primary" id="btnAddCustomSemana">➕ Nova Semana</button>` : ""}
+            </div>
+            ${cd.cronograma.length === 0
+              ? `<div class="sub" style="margin-top:10px;">Nenhuma semana cadastrada ainda para este curso. ${isAdmin ? "Clique em <strong>🤖 Gerar Tudo Novo com IA</strong> ou em <strong>➕ Nova Semana</strong> acima!" : "Aguarde o administrador gerar o cronograma deste curso."}</div>`
+              : cd.cronograma.map((sem, sIdx) => `
+                <div class="study-section-box" style="border-color:#f59e0b;">
+                  <div class="row-controls" style="margin-bottom:6px;">
+                    <strong class="text-white">Semana ${sem.numero} — ${sem.titulo}</strong>
+                    ${isAdmin && customCourseEditMode ? `
+                      <div style="display:flex; gap:6px;">
+                        <button type="button" class="primary" data-add-dia-sem="${sIdx}">➕ Dia</button>
+                        <button type="button" class="danger" data-del-sem="${sIdx}">🗑️ Excluir Semana</button>
+                      </div>
+                    ` : ""}
+                  </div>
+                  ${(sem.dias || []).map((d, dIdx) => `
+                    <div class="day-block">
+                      <div class="row-controls" style="margin-bottom:4px;">
+                        <h4>${d.dia} • ${d.disciplina} — ${d.assunto}</h4>
+                        ${isAdmin && customCourseEditMode ? `<button type="button" class="danger" data-del-dia="${sIdx}:${dIdx}" style="padding:4px 8px; font-size:0.74rem;">✕</button>` : ""}
+                      </div>
+                      <ul>${(d.topicos || []).map(t => `<li>${t}</li>`).join("")}</ul>
+                    </div>
+                  `).join("")}
+                </div>
+              `).join("")}
+          </div>
+        `;
+      } else if (moduleId === "ASSUNTOS_RESUMIDOS") {
+        moduleHtml = `
+          <div class="panel">
+            <div class="row-controls">
+              <div>
+                <strong class="text-white text-base">📘 Assuntos Resumidos — ${courseObj.titulo}</strong>
+                <div class="sub">${cd.assuntos.length} assunto(s) exclusivo(s) deste curso.</div>
+              </div>
+              ${isAdmin ? `<button type="button" class="primary" id="btnAddCustomAssunto">➕ Novo Assunto</button>` : ""}
+            </div>
+            ${cd.assuntos.length === 0
+              ? `<div class="sub" style="margin-top:10px;">Nenhum assunto cadastrado ainda para este curso. ${isAdmin ? "Use <strong>🤖 Gerar Tudo Novo com IA</strong> ou <strong>➕ Novo Assunto</strong>." : ""}</div>`
+              : cd.assuntos.map((a, idx) => `
+                <div class="study-section-box">
+                  <div class="row-controls" style="margin-bottom:6px;">
+                    <h4>${a.disciplina} • ${a.assunto}</h4>
+                    ${isAdmin && customCourseEditMode ? `<button type="button" class="danger" data-del-assunto="${idx}">🗑️ Excluir</button>` : ""}
+                  </div>
+                  <div class="law-text">${a.resumo || ""}</div>
+                  ${(a.pontosChave || []).length ? `<div class="sub" style="margin-top:8px; color:#6ee7b7;"><strong>Pontos-chave:</strong> ${a.pontosChave.join(" • ")}</div>` : ""}
+                  ${(a.pegadinhas || []).length ? `<div class="sub" style="margin-top:4px; color:#fde68a;"><strong>Pegadinhas da Banca:</strong> ${a.pegadinhas.join(" • ")}</div>` : ""}
+                </div>
+              `).join("")}
+          </div>
+        `;
+      } else if (moduleId === "LEI_SECA") {
+        moduleHtml = `
+          <div class="panel">
+            <div class="row-controls">
+              <div>
+                <strong class="text-white text-base">⚖️ Leitura da Lei Seca — ${courseObj.titulo}</strong>
+                <div class="sub">${cd.leis.length} lei(s) cadastrada(s) para este curso.</div>
+              </div>
+              ${isAdmin ? `<button type="button" class="primary" id="btnAddCustomLei">➕ Nova Lei</button>` : ""}
+            </div>
+            ${cd.leis.length === 0
+              ? `<div class="sub" style="margin-top:10px;">Nenhuma lei cadastrada ainda para este curso. ${isAdmin ? "Use <strong>🤖 Gerar Tudo Novo com IA</strong> ou <strong>➕ Nova Lei</strong>." : ""}</div>`
+              : cd.leis.map((l, idx) => `
+                <div class="law-box">
+                  <div class="row-controls" style="margin-bottom:6px;">
+                    <strong class="text-white">${l.titulo} <span class="save-badge">${l.sigla || "LEI"}</span></strong>
+                    ${isAdmin && customCourseEditMode ? `<button type="button" class="danger" data-del-lei="${idx}">🗑️ Excluir</button>` : ""}
+                  </div>
+                  ${l.link ? `<a class="planalto-link" href="${l.link}" target="_blank" rel="noopener">Abrir texto oficial ↗</a>` : ""}
+                  <div class="law-text">${l.texto || ""}</div>
+                </div>
+              `).join("")}
+          </div>
+        `;
+      } else if (moduleId === "QUESTOES_CRONOGRAMA") {
+        moduleHtml = `
+          <div class="panel">
+            <div class="row-controls">
+              <div>
+                <strong class="text-white text-base">📝 Questões do Cronograma — ${courseObj.titulo}</strong>
+                <div class="sub">${cd.questoes.length} questão(ões) comentada(s) exclusiva(s) deste curso.</div>
+              </div>
+              ${isAdmin ? `<button type="button" class="primary" id="btnAddCustomQuestao">➕ Nova Questão</button>` : ""}
+            </div>
+            ${cd.questoes.length === 0
+              ? `<div class="sub" style="margin-top:10px;">Nenhuma questão cadastrada ainda para este curso. ${isAdmin ? "Clique em <strong>🤖 Gerar Tudo Novo com IA</strong> acima!" : ""}</div>`
+              : cd.questoes.map((q, idx) => {
+                const ansKey = `${courseObj.id}_q_${q.id || idx}`;
+                const chosen = customCourseUserAnswers[ansKey];
+                const answered = chosen !== undefined;
+                return `
+                  <div class="study-section-box">
+                    <div class="row-controls" style="margin-bottom:6px;">
+                      <span class="q-meta" style="margin:0;">Questão ${idx + 1} • ${q.disciplina} (${q.assunto})</span>
+                      ${isAdmin && customCourseEditMode ? `<button type="button" class="danger" data-del-q="${idx}">🗑️ Excluir</button>` : ""}
+                    </div>
+                    <div class="q-enunciado">${q.enunciado}</div>
+                    <div class="alt-list">
+                      ${(q.alternativas || []).map((alt, aIdx) => {
+                        let cls = "alt-btn";
+                        if (answered) {
+                          if (aIdx === q.correta) cls += " correct-ans";
+                          else if (aIdx === chosen) cls += " wrong-ans";
+                        }
+                        return `<button type="button" class="${cls}" data-cq-ans="${ansKey}:${aIdx}">${alt}</button>`;
+                      }).join("")}
+                    </div>
+                    ${answered ? `
+                      <div class="explanation-box">
+                        <h3>Gabarito Comentado</h3>
+                        ${(q.explicacoesAlternativas || []).map((e, eIdx) => `
+                          <div class="alt-exp-item ${eIdx === q.correta ? "is-right" : "is-wrong"}">${e}</div>
+                        `).join("")}
+                      </div>
+                    ` : ""}
+                  </div>
+                `;
+              }).join("")}
+          </div>
+        `;
+      } else if (moduleId === "SIMULADOS") {
+        moduleHtml = `
+          <div class="panel">
+            <div class="row-controls">
+              <div>
+                <strong class="text-white text-base">🏆 Simulados — ${courseObj.titulo} (${courseObj.banca})</strong>
+                <div class="sub">${cd.simulados.length} simulado(s) exclusivo(s) deste curso.</div>
+              </div>
+              ${isAdmin ? `<button type="button" class="primary" id="btnGenCustomSimIA" ${customCourseAiLoading ? "disabled" : ""}>🤖 Gerar Novo Simulado IA</button>` : ""}
+            </div>
+            ${cd.simulados.length === 0
+              ? `<div class="sub" style="margin-top:10px;">Nenhum simulado cadastrado ainda para este curso. ${isAdmin ? "Clique em <strong>🤖 Gerar Tudo Novo com IA</strong> ou <strong>🤖 Gerar Novo Simulado IA</strong>." : ""}</div>`
+              : cd.simulados.map((sim, sIdx) => `
+                <div class="study-section-box" style="border-color:#3b82f6;">
+                  <div class="row-controls" style="margin-bottom:8px;">
+                    <strong class="text-white">🏆 ${sim.titulo} (${(sim.questoes || []).length} questões • ${sim.banca || courseObj.banca})</strong>
+                    ${isAdmin && customCourseEditMode ? `<button type="button" class="danger" data-del-sim="${sIdx}">🗑️ Excluir Simulado</button>` : ""}
+                  </div>
+                  ${(sim.questoes || []).map((q, qIdx) => {
+                    const ansKey = `${courseObj.id}_sim_${sim.id}_${qIdx}`;
+                    const chosen = customCourseUserAnswers[ansKey];
+                    const answered = chosen !== undefined;
+                    return `
+                      <div class="day-block" style="margin-top:8px;">
+                        <div class="q-meta">Q${qIdx + 1} • ${q.disciplina || "Geral"}</div>
+                        <div class="q-enunciado">${q.enunciado}</div>
+                        <div class="alt-list">
+                          ${(q.alternativas || []).map((alt, aIdx) => {
+                            let cls = "alt-btn";
+                            if (answered) {
+                              if (aIdx === q.correta) cls += " correct-ans";
+                              else if (aIdx === chosen) cls += " wrong-ans";
+                            }
+                            return `<button type="button" class="${cls}" data-cq-ans="${ansKey}:${aIdx}">${alt}</button>`;
+                          }).join("")}
+                        </div>
+                        ${answered && (q.explicacoesAlternativas || []).length ? `
+                          <div class="explanation-box">
+                            ${q.explicacoesAlternativas.map((e, eIdx) => `<div class="alt-exp-item ${eIdx === q.correta ? "is-right" : "is-wrong"}">${e}</div>`).join("")}
+                          </div>
+                        ` : ""}
+                      </div>
+                    `;
+                  }).join("")}
+                </div>
+              `).join("")}
+          </div>
+        `;
+      }
+
+      mainContent.innerHTML = adminCommandBarHtml + moduleHtml;
+
+      // Bind Admin/Mestre command buttons
+      const btnGenAll = document.getElementById("btnCustomCourseGenAll");
+      if (btnGenAll) btnGenAll.onclick = () => generateFullCustomCourseWithAI(courseObj, "ALL");
+
+      const btnToggleEdit = document.getElementById("btnCustomCourseToggleEdit");
+      if (btnToggleEdit) btnToggleEdit.onclick = () => { customCourseEditMode = !customCourseEditMode; renderAll(); };
+
+      const btnSaveCloud = document.getElementById("btnCustomCourseSaveCloud");
+      if (btnSaveCloud) btnSaveCloud.onclick = () => saveCustomCourseChangesNow(courseObj);
+
+      const btnGenSim = document.getElementById("btnGenCustomSimIA");
+      if (btnGenSim) btnGenSim.onclick = () => generateFullCustomCourseWithAI(courseObj, "SIMULADOS");
+
+      // Bind manual add/delete for Admin/Mestre
+      const btnAddSem = document.getElementById("btnAddCustomSemana");
+      if (btnAddSem) btnAddSem.onclick = () => {
+        const tit = prompt("Título da nova semana:", `Semana ${cd.cronograma.length + 1}`);
+        if (!tit) return;
+        cd.cronograma.push({ numero: cd.cronograma.length + 1, titulo: tit.trim(), dias: [] });
+        cd.updatedAt = Date.now();
+        customCourseEditMode = true;
+        persistAll("Semana adicionada");
+        renderAll();
+      };
+
+      mainContent.querySelectorAll("[data-add-dia-sem]").forEach(btn => {
+        btn.onclick = () => {
+          const sIdx = Number(btn.getAttribute("data-add-dia-sem"));
+          const dia = prompt("Dia da semana (ex.: Segunda-Feira):", "Segunda-Feira");
+          if (!dia) return;
+          const disc = prompt("Disciplina:", "Direito Constitucional") || "Geral";
+          const ass = prompt("Assunto:", "Princípios Fundamentais") || "Tópico do Edital";
+          const tops = (prompt("Tópicos separados por ponto e vírgula (;):", "Teoria; Exercícios; Resumo") || "").split(";").map(x => x.trim()).filter(Boolean);
+          cd.cronograma[sIdx].dias.push({ dia, disciplina: disc, assunto: ass, topicos: tops });
+          cd.updatedAt = Date.now();
+          persistAll("Dia adicionado ao cronograma");
+          renderAll();
+        };
+      });
+
+      mainContent.querySelectorAll("[data-del-sem]").forEach(btn => {
+        btn.onclick = () => {
+          cd.cronograma.splice(Number(btn.getAttribute("data-del-sem")), 1);
+          cd.updatedAt = Date.now();
+          persistAll("Semana removida");
+          renderAll();
+        };
+      });
+
+      mainContent.querySelectorAll("[data-del-dia]").forEach(btn => {
+        btn.onclick = () => {
+          const [sIdx, dIdx] = btn.getAttribute("data-del-dia").split(":").map(Number);
+          cd.cronograma[sIdx].dias.splice(dIdx, 1);
+          cd.updatedAt = Date.now();
+          persistAll("Dia removido");
+          renderAll();
+        };
+      });
+
+      const btnAddAss = document.getElementById("btnAddCustomAssunto");
+      if (btnAddAss) btnAddAss.onclick = () => {
+        const disc = prompt("Disciplina:", "Língua Portuguesa");
+        if (!disc) return;
+        const ass = prompt("Nome do Assunto:", "Interpretação de Texto");
+        if (!ass) return;
+        const res = prompt("Resumo do assunto:", "Resumo objetivo focado na banca...") || "";
+        cd.assuntos.push({ id: `ass_${Date.now()}`, disciplina: disc, assunto: ass, resumo: res, pontosChave: [], pegadinhas: [] });
+        cd.updatedAt = Date.now();
+        persistAll("Assunto adicionado");
+        renderAll();
+      };
+
+      mainContent.querySelectorAll("[data-del-assunto]").forEach(btn => {
+        btn.onclick = () => {
+          cd.assuntos.splice(Number(btn.getAttribute("data-del-assunto")), 1);
+          cd.updatedAt = Date.now();
+          persistAll("Assunto removido");
+          renderAll();
+        };
+      });
+
+      const btnAddLei = document.getElementById("btnAddCustomLei");
+      if (btnAddLei) btnAddLei.onclick = () => {
+        const tit = prompt("Nome da Lei:", "Constituição Federal — Art. 5º");
+        if (!tit) return;
+        const sigla = prompt("Sigla:", "CF/88") || "LEI";
+        const link = prompt("Link oficial (opcional):", "https://www.planalto.gov.br") || "";
+        const texto = prompt("Texto/artigos principais:", "Art. 5º Todos são iguais perante a lei...") || "";
+        cd.leis.push({ id: `lei_${Date.now()}`, titulo: tit, sigla, link, texto });
+        cd.updatedAt = Date.now();
+        persistAll("Lei adicionada");
+        renderAll();
+      };
+
+      mainContent.querySelectorAll("[data-del-lei]").forEach(btn => {
+        btn.onclick = () => {
+          cd.leis.splice(Number(btn.getAttribute("data-del-lei")), 1);
+          cd.updatedAt = Date.now();
+          persistAll("Lei removida");
+          renderAll();
+        };
+      });
+
+      const btnAddQ = document.getElementById("btnAddCustomQuestao");
+      if (btnAddQ) btnAddQ.onclick = () => {
+        const disc = prompt("Disciplina:", "Geral") || "Geral";
+        const ass = prompt("Assunto:", "Edital") || "Edital";
+        const enun = prompt("Enunciado da questão:");
+        if (!enun) return;
+        const a = prompt("Alternativa A:", "A) ") || "A) Opção A";
+        const b = prompt("Alternativa B:", "B) ") || "B) Opção B";
+        const c = prompt("Alternativa C:", "C) ") || "C) Opção C";
+        const d = prompt("Alternativa D:", "D) ") || "D) Opção D";
+        const corrStr = (prompt("Letra correta (A, B, C ou D):", "A") || "A").trim().toUpperCase();
+        const corrMap = { A: 0, B: 1, C: 2, D: 3 };
+        const correta = corrStr in corrMap ? corrMap[corrStr] : 0;
+        cd.questoes.push({
+          id: `q_${Date.now()}`,
+          disciplina: disc,
+          assunto: ass,
+          enunciado: enun,
+          alternativas: [a, b, c, d].map((x, i) => formatarAlternativa(x, i)),
+          correta,
+          explicacoesAlternativas: [a, b, c, d].map((x, i) => i === correta ? `${x} — Correta.` : `${x} — Incorreta.`)
+        });
+        cd.updatedAt = Date.now();
+        persistAll("Questão adicionada");
+        renderAll();
+      };
+
+      mainContent.querySelectorAll("[data-del-q]").forEach(btn => {
+        btn.onclick = () => {
+          cd.questoes.splice(Number(btn.getAttribute("data-del-q")), 1);
+          cd.updatedAt = Date.now();
+          persistAll("Questão removida");
+          renderAll();
+        };
+      });
+
+      mainContent.querySelectorAll("[data-del-sim]").forEach(btn => {
+        btn.onclick = () => {
+          cd.simulados.splice(Number(btn.getAttribute("data-del-sim")), 1);
+          cd.updatedAt = Date.now();
+          persistAll("Simulado removido");
+          renderAll();
+        };
+      });
+
+      mainContent.querySelectorAll("[data-cq-ans]").forEach(btn => {
+        btn.onclick = () => {
+          const [key, idxStr] = btn.getAttribute("data-cq-ans").split(":");
+          customCourseUserAnswers[key] = Number(idxStr);
+          renderAll();
+        };
+      });
     }
 
     function renderAll() {
@@ -13140,8 +13790,13 @@ Retorne APENAS um JSON válido neste formato:
         };
       });
 
+      const activeCourseNow = getActiveCourseObj();
+      const isCustomCourse = Boolean(activeCourseNow && activeCourseNow.id !== "curso_pmpe");
+
       if (!canSeeAllTabs && secaoPrincipal === "CRONOGRAMA") {
         renderFirstLoginGateView(ws, displayName);
+      } else if (isCustomCourse && ["CRONOGRAMA", "ASSUNTOS_RESUMIDOS", "LEI_SECA", "QUESTOES_CRONOGRAMA", "SIMULADOS"].includes(secaoPrincipal)) {
+        renderCustomCourseModuleView(activeCourseNow, secaoPrincipal, ws, displayName);
       } else if (secaoPrincipal === "CRONOGRAMA") {
         renderCronogramaView(ws, displayName);
       } else if (secaoPrincipal === "ASSUNTOS_RESUMIDOS") {
