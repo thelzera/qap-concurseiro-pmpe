@@ -1416,6 +1416,63 @@
       padding: 8px;
       background: #0f172a;
       border-top: 1px solid #1e293b;
+      align-items: center;
+    }
+    .chat-emoji-tray {
+      display: grid;
+      grid-template-columns: repeat(8, 1fr);
+      gap: 4px;
+      padding: 8px;
+      background: #091122;
+      border-top: 1px solid #1e293b;
+    }
+    .chat-emoji-btn {
+      padding: 4px 0 !important;
+      font-size: 1.05rem !important;
+      line-height: 1.2 !important;
+      border-radius: 8px !important;
+      background: #13203a !important;
+      border: 1px solid #243352 !important;
+      cursor: pointer;
+      transition: transform 0.14s ease, border-color 0.14s ease !important;
+    }
+    .chat-emoji-btn:hover {
+      transform: scale(1.16) !important;
+      border-color: #fbbf24 !important;
+      background: #1e293b !important;
+    }
+    .chat-emoji-toggle-btn {
+      padding: 6px 9px !important;
+      font-size: 1rem !important;
+      border-radius: 8px !important;
+      background: #13203a !important;
+      border: 1px solid #334155 !important;
+      flex-shrink: 0;
+    }
+    .chat-emoji-toggle-btn.active {
+      border-color: #fbbf24 !important;
+      background: rgba(245, 158, 11, 0.24) !important;
+    }
+    .mg-mode-choice-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(275px, 1fr));
+      gap: 16px;
+      margin-top: 16px;
+    }
+    .mg-mode-choice-card {
+      background: linear-gradient(160deg, #0d1836 0%, #070e20 100%);
+      border: 1.5px solid #243352;
+      border-radius: 18px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+    .mg-mode-choice-card:hover {
+      transform: translateY(-3px);
+      border-color: #fbbf24;
+      box-shadow: 0 14px 32px -12px rgba(245, 158, 11, 0.35);
     }
 
   
@@ -2568,8 +2625,22 @@
     let mgSoundEnabled = true;
     // Estado em memória do Escalão da Posse Online (Solo / Duo 2 / Quarteto 4)
     const POSSE_ONLINE_FALLBACK_KEY = "pmpe_posse_online_rooms_v1";
-    let possePlayMode = "solo"; // "solo" | "online"
+    const ONLINE_CHAT_EMOJIS = [
+      "😀", "😂", "🔥", "👏", "🎯", "🏆", "💪", "⚡",
+      "😎", "🤔", "😱", "😭", "👍", "🙏", "❤️", "🎖️",
+      "📚", "🚨", "👀", "🤝", "🎉", "💯", "🛡️", "⚔️"
+    ];
+    let possePlayMode = "choose"; // "choose" | "solo" | "online"
+    let mgEntrySoloFilter = "misto";
     let posseOnlineRoomsCache = {};
+    let lastPosseOnlineRenderSig = "";
+    let lastBattleOnlineRenderSig = "";
+    let posseChatMinimized = false;
+    let posseChatBlocked = false;
+    let posseChatEmojiOpen = false;
+    let posseChatLastSeenTs = 0;
+    let posseChatLastNotifiedTs = 0;
+    let posseChatLastRoomId = null;
     let posseOnlineActiveRoomId = null;
     let posseOnlineSpectatorMode = false;
     let posseCheatLogsCache = {};
@@ -7260,6 +7331,7 @@ Retorne APENAS um JSON válido no formato:
     let battleChatMinimized = false;
     let battleChatBlocked = false;
     let battleChatDraft = "";
+    let battleChatEmojiOpen = false;
     let battleCurrentQIdx = 0;
     let battleHistoricoAbertoId = null;
     let battleSpectatorMode = false;
@@ -7468,6 +7540,7 @@ Retorne APENAS um JSON válido no formato:
         supportModalOpen = false;
         renderFloatingSupportWidget();
       if (typeof renderBattleFloatingChat === 'function') renderBattleFloatingChat();
+      if (typeof renderPosseFloatingChat === 'function') renderPosseFloatingChat();
       };
 
       document.getElementById("btnEnviarSuporte").onclick = async () => {
@@ -11857,6 +11930,23 @@ Retorne APENAS um JSON válido com esta estrutura exata:
       renderAll();
     }
 
+    function computeBattleOnlineUiSig(activeRoom, userKey) {
+      if (activeRoom) {
+        const playersSig = Object.values(activeRoom.players || {})
+          .sort((a, b) => String(a.key || "").localeCompare(String(b.key || "")))
+          .map(p => `${p.key}:${p.finished ? 1 : 0}:${Object.keys(p.respostas || {}).length}`)
+          .join("|");
+        const cheatCnt = typeof getRoomCheatLogsList === "function" ? getRoomCheatLogsList(activeRoom).length : 0;
+        return `room:${activeRoom.id}:${activeRoom.status}:${activeRoom.generatingDone || 0}:${activeRoom.generatingBatchInfo || ""}:${playersSig}:c${cheatCnt}:${battleCreatingOrStarting ? 1 : 0}:${battleSpectatorMode ? 1 : 0}`;
+      }
+      const roomsSig = Object.values(battleRoomsCache || {})
+        .filter(r => r && r.id)
+        .sort((a, b) => String(a.id).localeCompare(String(b.id)))
+        .map(r => `${r.id}:${r.status}:${Object.keys(r.players || {}).length}`)
+        .join("|");
+      return `lobby:${roomsSig}:${battleModoForm}:${battleHistoricoAbertoId || ""}`;
+    }
+
     function ensureBattleTimersRunning() {
       if (!battlePollTimer) {
         battlePollTimer = setInterval(async () => {
@@ -11882,8 +11972,11 @@ Retorne APENAS um JSON válido com esta estrutura exata:
               );
               const isViewingHistoryGabarito = Boolean(!room && battleHistoricoAbertoId);
               const statusChanged = prevStatus !== newStatus;
-              // Só re-renderiza a tela principal se NÃO estiver digitando/interagindo no chat (ou se o status da sala mudou!)
-              if (!isViewingFinishedResults && !isViewingHistoryGabarito && ((!isTypingForm && !isInsideChat) || statusChanged)) {
+              const bUiSig = computeBattleOnlineUiSig(room, getActiveUserKey());
+              const uiActuallyChanged = statusChanged || bUiSig !== lastBattleOnlineRenderSig;
+              // Só re-renderiza a tela principal se algo MUDOU de verdade e NÃO estiver digitando/interagindo no chat!
+              if (uiActuallyChanged && !isViewingFinishedResults && !isViewingHistoryGabarito && ((!isTypingForm && !isInsideChat) || statusChanged)) {
+                lastBattleOnlineRenderSig = bUiSig;
                 renderBatalhaOnlineView(getWorkspace(), root.usuarios[getActiveUserKey()]?.apelido || "Candidato");
                 if (isTypingChat) {
                   const inpAgain = document.getElementById("inputBattleChatMsg");
@@ -12692,13 +12785,28 @@ Retorne APENAS um JSON válido neste formato:
       if (battleAntiCheatActive) e.preventDefault();
     });
 
+    function insertEmojiAtCursor(inputEl, emoji, onDraftUpdate) {
+      if (!inputEl || inputEl.disabled) return;
+      const start = typeof inputEl.selectionStart === "number" ? inputEl.selectionStart : inputEl.value.length;
+      const end = typeof inputEl.selectionEnd === "number" ? inputEl.selectionEnd : inputEl.value.length;
+      const val = inputEl.value || "";
+      const nextVal = val.slice(0, start) + emoji + val.slice(end);
+      inputEl.value = nextVal;
+      if (typeof onDraftUpdate === "function") onDraftUpdate(nextVal);
+      inputEl.focus();
+      const pos = start + emoji.length;
+      try { inputEl.setSelectionRange(pos, pos); } catch (_) {}
+    }
+
     function renderBattleFloatingChat(forceRebuild = false) {
       if (typeof updateBattleAntiCheatState === 'function') updateBattleAntiCheatState();
       const userKey = getActiveUserKey();
       const room = battleActiveRoomId ? battleRoomsCache[battleActiveRoomId] : null;
       const existingRoot = document.getElementById("battleFloatingChatRoot");
 
-      if (!userKey || !room) {
+      // Evita sobreposição caso o usuário esteja dentro de uma sala Online de outro Minigame
+      const posseChatPriority = Boolean(secaoPrincipal === "MINIGAME_ARENA" && possePlayMode === "online" && posseOnlineActiveRoomId && posseOnlineRoomsCache[posseOnlineActiveRoomId]);
+      if (!userKey || !room || posseChatPriority) {
         if (existingRoot) existingRoot.remove();
         return;
       }
@@ -12745,10 +12853,10 @@ Retorne APENAS um JSON válido neste formato:
             : msgs.map(m => `
               <div class="battle-chat-msg ${m.authorKey === userKey ? "mine" : ""}">
                 <div style="display:flex; justify-content:space-between; font-size:0.7rem; color:#93c5fd; margin-bottom:2px;">
-                  <strong>${m.author}</strong>
-                  <span>${m.hora || ""}</span>
+                  <strong>${mgEscHtml(m.author)}</strong>
+                  <span>${mgEscHtml(m.hora || "")}</span>
                 </div>
-                <div>${m.texto}</div>
+                <div>${mgEscHtml(m.texto)}</div>
               </div>
             `).join("");
           scrollEl.scrollTop = scrollEl.scrollHeight;
@@ -12793,7 +12901,7 @@ Retorne APENAS um JSON válido neste formato:
         const lastUnread = unreadCount > 0 ? unreadMsgs[unreadMsgs.length - 1] : null;
         const previewTxt = lastUnread ? `${lastUnread.author}: ${String(lastUnread.texto || "").slice(0, 22)}${String(lastUnread.texto || "").length > 22 ? "..." : ""}` : "";
         wrap.innerHTML = `
-          <button type="button" class="battle-chat-fab ${unreadCount > 0 ? "has-unread" : ""}" id="btnRestoreBattleChat" title="${previewTxt ? `Nova mensagem — ${previewTxt}` : "Abrir chat da sala"}">
+          <button type="button" class="battle-chat-fab ${unreadCount > 0 ? "has-unread" : ""}" id="btnRestoreBattleChat" title="${mgEscHtml(previewTxt ? `Nova mensagem — ${previewTxt}` : "Abrir chat da sala")}">
             ${unreadCount > 0 ? "🔔" : "💬"} ${unreadCount > 0 ? `Nova mensagem` : `Chat da Sala (${msgs.length})`}
             ${unreadCount > 0 ? `<span class="battle-chat-unread-badge">+${unreadCount}</span>` : ""}
           </button>
@@ -12817,7 +12925,7 @@ Retorne APENAS um JSON válido neste formato:
         <div class="battle-chat-box">
           <div class="battle-chat-header">
             <div>
-              <div style="font-size:0.8rem; font-weight:800; color:#ffffff;">💬 Chat — ${room.nome}</div>
+              <div style="font-size:0.8rem; font-weight:800; color:#ffffff;">💬 Chat — ${mgEscHtml(room.nome)}</div>
               <div id="battleChatExpireTimer" style="font-size:0.68rem; color:${chatExpired ? "#fca5a5" : "#93c5fd"}; font-family:'JetBrains Mono',monospace;">
                 ${remChatSec !== null ? (remChatSec > 0 ? `Chat ativo: ${formatDuration(remChatSec)}` : "Chat encerrado (5 min pós-batalha)") : "Chat ao vivo liberado"}
               </div>
@@ -12832,14 +12940,20 @@ Retorne APENAS um JSON válido neste formato:
             ${msgs.length === 0 ? `<div class="sub" style="text-align:center; margin-top:30px;">Nenhuma mensagem ainda. Mande um QAP!</div>` : msgs.map(m => `
               <div class="battle-chat-msg ${m.authorKey === userKey ? "mine" : ""}">
                 <div style="display:flex; justify-content:space-between; font-size:0.7rem; color:#93c5fd; margin-bottom:2px;">
-                  <strong>${m.author}</strong>
-                  <span>${m.hora || ""}</span>
+                  <strong>${mgEscHtml(m.author)}</strong>
+                  <span>${mgEscHtml(m.hora || "")}</span>
                 </div>
-                <div>${m.texto}</div>
+                <div>${mgEscHtml(m.texto)}</div>
               </div>
             `).join("")}
           </div>
+          ${battleChatEmojiOpen && !chatExpired ? `
+            <div class="chat-emoji-tray" id="battleChatEmojiTray">
+              ${ONLINE_CHAT_EMOJIS.map(em => `<button type="button" class="chat-emoji-btn" data-battle-emoji="${em}">${em}</button>`).join("")}
+            </div>
+          ` : ""}
           <div class="battle-chat-input-row">
+            <button type="button" id="btnToggleBattleEmoji" class="chat-emoji-toggle-btn ${battleChatEmojiOpen ? "active" : ""}" title="Inserir emoji" ${chatExpired ? "disabled" : ""}>😊</button>
             <input type="text" id="inputBattleChatMsg" value="${(battleChatDraft || "").replace(/"/g, "&quot;")}" placeholder="${chatExpired ? "Chat encerrado após 5 min" : "Digite no chat da sala..."}" ${chatExpired ? "disabled" : ""} style="flex:1; padding:7px 10px; font-size:0.8rem; border-radius:8px; background:#020617; color:#fff; border:1px solid #334155;" />
             <button type="button" id="btnSendBattleChat" class="primary" ${chatExpired ? "disabled" : ""} style="padding:7px 12px; font-size:0.78rem;">Enviar</button>
           </div>
@@ -12866,12 +12980,33 @@ Retorne APENAS um JSON válido neste formato:
       }
       document.getElementById("btnMinBattleChat").onclick = () => {
         battleChatMinimized = true;
+        battleChatEmojiOpen = false;
         renderBattleFloatingChat(true);
       };
       document.getElementById("btnBlockBattleChat").onclick = () => {
         battleChatBlocked = true;
+        battleChatEmojiOpen = false;
         renderBattleFloatingChat(true);
       };
+      const btnToggleEm = document.getElementById("btnToggleBattleEmoji");
+      if (btnToggleEm) {
+        btnToggleEm.onmousedown = (e) => e.preventDefault();
+        btnToggleEm.onclick = () => {
+          battleChatEmojiOpen = !battleChatEmojiOpen;
+          renderBattleFloatingChat(true);
+          setTimeout(() => {
+            const inpEl = document.getElementById("inputBattleChatMsg");
+            if (inpEl && !inpEl.disabled) inpEl.focus();
+          }, 20);
+        };
+      }
+      wrap.querySelectorAll("[data-battle-emoji]").forEach(btn => {
+        btn.onmousedown = (e) => e.preventDefault();
+        btn.onclick = () => {
+          const inpEl = document.getElementById("inputBattleChatMsg");
+          insertEmojiAtCursor(inpEl, btn.getAttribute("data-battle-emoji"), v => { battleChatDraft = v; });
+        };
+      });
       const inp = document.getElementById("inputBattleChatMsg");
       const btnSend = document.getElementById("btnSendBattleChat");
       if (inp) {
@@ -12885,7 +13020,7 @@ Retorne APENAS um JSON válido neste formato:
         };
       }
       if (btnSend) {
-        btnSend.onmousedown = (e) => { e.preventDefault(); }; // mantém o foco no input ao clicar em Enviar!
+        btnSend.onmousedown = (e) => { e.preventDefault(); };
         btnSend.onclick = async () => {
           const liveRoom = battleActiveRoomId ? battleRoomsCache[battleActiveRoomId] : null;
           if (!liveRoom) return;
@@ -12927,6 +13062,7 @@ Retorne APENAS um JSON válido neste formato:
       const myCoins = getAvailableCoins(ws, myPerf.totalXP);
       const allDisciplinas = [...new Set(EDITAL_PMPE_COMPLETO.map(e => e.disciplina))];
       const activeRoom = battleActiveRoomId ? battleRoomsCache[battleActiveRoomId] : null;
+      lastBattleOnlineRenderSig = computeBattleOnlineUiSig(activeRoom, userKey);
 
       const buildBattleHistoryHtml = () => {
         const hist = ws.batalhasHistorico.slice().reverse();
@@ -13060,12 +13196,12 @@ Retorne APENAS um JSON válido neste formato:
               ${battleErrorMsg ? `<div class="msg-err">${battleErrorMsg}</div>` : ""}
 
               <div class="post-actions" style="margin-top:14px;">
-                ${(isHost || isAdminOrMaster) ? `
+                ${isHost ? `
                   <button type="button" class="success" id="btnIniciarBatalhaHost" ${battleCreatingOrStarting ? "disabled" : ""}>
                     🚀 Iniciar Batalha Agora (${activeRoom.qtdQuestoes}Q IA • Timer 20s)
                   </button>
                   <button type="button" class="danger" id="btnEncerrarSalaHost" ${battleCreatingOrStarting ? "disabled" : ""}>Excluir Sala</button>
-                ` : `<div class="save-badge cloud-ok">⏳ Aguardando o anfitrião (${activeRoom.hostNome}) iniciar a batalha...</div>`}
+                ` : `<div class="save-badge cloud-ok">🔒 Somente o anfitrião (${activeRoom.hostNome}) pode iniciar a batalha. Aguardando...</div>`}
               </div>
               ${adminControlBarHtml}
             </div>
@@ -14261,31 +14397,61 @@ Retorne APENAS um JSON válido neste formato:
       if ((mg.ativo === false || mg.status === "em_breve") && !isCurrentAdmin()) return;
 
       activeMinigameId = mg.id;
+      stopMgTickTimer();
+      stopPosseOnlineTickTimer();
+      mgSession = null;
+      mgFiscalHubMode = false;
+      mgSoloInspectSessionId = null;
+      posseOnlineSpectatorMode = false;
+      lastPosseOnlineRenderSig = "";
+
       if (mg.tipo === "BATALHA_ONLINE") {
-        stopMgTickTimer();
         secaoPrincipal = "BATALHA_ONLINE";
         renderAll();
         return;
       }
-      mgFiscalHubMode = false;
-      mgSoloInspectSessionId = null;
-      posseOnlineSpectatorMode = false;
+
       if (posseOnlineActiveRoomId) {
         const curR = posseOnlineRoomsCache[posseOnlineActiveRoomId];
         if (!curR || (curR.gameId || "mg_escalao_posse") !== mg.id) {
           posseOnlineActiveRoomId = null;
           posseOnlineSession = null;
-          stopPosseOnlineTickTimer();
         }
       }
+
       secaoPrincipal = "MINIGAME_ARENA";
+
+      if (mg.tipo === "EXTERNO_LINK") {
+        possePlayMode = "solo";
+        initMinigameSession(mg, "misto");
+        renderAll();
+        return;
+      }
+
       if (!isMgSoloAllowed(mg) && isMgOnlineAllowed(mg)) {
         possePlayMode = "online";
         ensurePosseOnlinePolling();
-        fetchPosseOnlineRooms().then(() => { if (secaoPrincipal === "MINIGAME_ARENA" && possePlayMode === "online") renderAll(); });
-      } else {
-        possePlayMode = "solo";
-        initMinigameSession(mg, "misto");
+        renderAll();
+        fetchPosseOnlineRooms().then(() => {
+          if (secaoPrincipal === "MINIGAME_ARENA" && possePlayMode === "online") {
+            const curMg = root.minigames.find(m => m.id === activeMinigameId);
+            if (curMg) renderPosseOnlineView(curMg, getWorkspace(), root.usuarios[getActiveUserKey()]?.apelido || "Candidato", true);
+          }
+        });
+        return;
+      }
+
+      // Não inicia automaticamente no Solo! Abre a Tela Inicial para escolher Solo ou Online
+      possePlayMode = "choose";
+      mgEntrySoloFilter = "misto";
+      if (isMgOnlineAllowed(mg)) {
+        fetchPosseOnlineRooms().then(() => {
+          const badge = document.getElementById("mgChoiceOpenRoomsBadge");
+          if (badge) {
+            const cnt = getRoomsForMinigame(mg.id).filter(r => r.status === "waiting").length;
+            badge.textContent = cnt > 0 ? `🟢 ${cnt} sala(s) aberta(s) agora` : "Criar ou entrar em uma sala";
+          }
+        }).catch(() => {});
       }
       renderAll();
     }
@@ -14613,11 +14779,123 @@ Retorne APENAS um JSON válido neste formato:
       if (isMgOnlineAllowed(mg) && (possePlayMode === "online" || !isMgSoloAllowed(mg))) {
         possePlayMode = "online";
         stopMgTickTimer();
-        renderPosseOnlineView(mg, ws, displayName);
+        renderPosseOnlineView(mg, ws, displayName, false);
         return;
       }
-      if (!mgSession || mgSession.gameId !== mg.id) {
-        initMinigameSession(mg, "misto");
+
+      // 0D) TELA INICIAL DO MINIGAME: ESCOLHER SOLO OU ONLINE (SEM INICIAR SOZINHO!)
+      if (mg.tipo !== "EXTERNO_LINK" && (possePlayMode === "choose" || !mgSession || mgSession.gameId !== mg.id)) {
+        stopMgTickTimer();
+        stopPosseOnlineTickTimer();
+        updateBattleAntiCheatState();
+        const myRec = Number((ws.minigamesRecordes || {})[mg.id] || 0);
+        const openCnt = getRoomsForMinigame(mg.id).filter(r => r.status === "waiting").length;
+        const canSolo = isMgSoloAllowed(mg);
+        const canOnline = isMgOnlineAllowed(mg);
+        const maxP = getMgMaxPlayers(mg);
+        const minP = getMgMinPlayers(mg);
+
+        mainContent.innerHTML = `
+          <div class="posse-stage anim-enter">
+            <div class="posse-stage-banner">
+              <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
+                <button type="button" id="btnMgChoiceBackHub">← Central dos Cursos</button>
+                <span class="minigame-badge">${mg.icone || "🎮"} ${mgEscHtml(mg.titulo)}</span>
+                ${myRec > 0 ? `<span class="save-badge">⭐ Recorde: ${myRec.toLocaleString("pt-BR")} PTS</span>` : ""}
+              </div>
+              <div style="display:flex; flex-wrap:wrap; gap:8px;">
+                ${isAdmin && mg.fiscalizacaoEnabled !== false ? `<button type="button" id="btnMgChoiceFiscal" style="border-color:#38bdf8; color:#7dd3fc;">👁️ Fiscalizar</button>` : ""}
+                ${isAdmin ? `<button type="button" id="btnMgChoiceEdit" style="border-color:#f59e0b; color:#fde68a;">✏️ Editar</button>` : ""}
+              </div>
+            </div>
+
+            <div style="text-align:center; max-width:760px; margin:4px auto 12px auto;">
+              <div style="font-size:2.8rem; line-height:1.1;">${mg.icone || "🎮"}</div>
+              <h2 style="font-size:clamp(1.25rem, 2.5vw, 1.7rem); font-weight:900; color:#fbbf24; margin:6px 0 4px 0;">${mgEscHtml(mg.titulo)}</h2>
+              <p class="sub" style="color:#cbd5e1; margin:0;">${mgEscHtml(mg.subtitulo || "Escolha como deseja jogar abaixo. A partida só inicia quando você clicar em Iniciar!")}</p>
+              <div style="display:flex; flex-wrap:wrap; justify-content:center; gap:6px; margin-top:10px;">
+                <span class="course-tag" style="color:#6ee7b7; border-color:rgba(16,185,129,0.4);">🏅 ${mgEscHtml(mg.recompensaXp || "XP Bônus")}</span>
+                <span class="course-tag">⏱️ ${Number(mg.tempoPorQuestao) || 45}s por questão</span>
+                ${mg.antiCheatEnabled !== false ? `<span class="course-tag" style="color:#fde68a; border-color:rgba(245,158,11,0.4);">🛡️ Escudo Anti-Cola Ativo</span>` : ""}
+              </div>
+            </div>
+
+            <div class="mg-mode-choice-grid">
+              ${canSolo ? `
+                <div class="mg-mode-choice-card" style="border-color:rgba(245,158,11,0.55);">
+                  <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <span style="font-size:1.8rem;">👤</span>
+                    <span class="minigame-badge">SINGLE PLAYER</span>
+                  </div>
+                  <strong style="font-size:1.12rem; color:#fde047;">Modo Solo (Treino Individual)</strong>
+                  <div class="sub" style="color:#cbd5e1;">Jogue no seu ritmo, escolha o banco de questões e bata seu recorde pessoal. O cronômetro só começa após clicar em Iniciar.</div>
+                  <div style="margin-top:4px;">
+                    <label class="sub" style="display:block; margin-bottom:4px; color:#e2e8f0; font-weight:700;">Banco de Questões:</label>
+                    <select id="selMgChoiceFilter" style="width:100%;">
+                      <option value="misto" ${mgEntrySoloFilter === "misto" ? "selected" : ""}>🎯 Misto (Conhecimentos Gerais + Concursos)</option>
+                      <option value="geral" ${mgEntrySoloFilter === "geral" ? "selected" : ""}>🌍 Só Conhecimentos Gerais</option>
+                      <option value="concurso" ${mgEntrySoloFilter === "concurso" ? "selected" : ""}>🏛️ Só Matérias de Concurso</option>
+                      ${(mg.customQuestions && mg.customQuestions.length > 0) ? `<option value="custom" ${mgEntrySoloFilter === "custom" ? "selected" : ""}>📌 Banco Exclusivo deste Minigame (${mg.customQuestions.length}Q)</option>` : ""}
+                    </select>
+                  </div>
+                  <button type="button" class="warn" id="btnMgStartSoloNow" style="width:100%; margin-top:auto; padding:12px 16px; font-size:0.94rem; font-weight:900;">
+                    🚀 Iniciar Partida Solo →
+                  </button>
+                </div>
+              ` : ""}
+
+              ${canOnline ? `
+                <div class="mg-mode-choice-card" style="border-color:rgba(59,130,246,0.6);">
+                  <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <span style="font-size:1.8rem;">🌐</span>
+                    <span class="save-badge cloud-ok" id="mgChoiceOpenRoomsBadge">${openCnt > 0 ? `🟢 ${openCnt} sala(s) aberta(s) agora` : "Criar ou entrar em uma sala"}</span>
+                  </div>
+                  <strong style="font-size:1.12rem; color:#6ee7b7;">Modo Online Multiplayer (até ${maxP} pessoas)</strong>
+                  <div class="sub" style="color:#cbd5e1;">Crie uma sala de <strong>${minP} a ${maxP} jogadores</strong>, envie o link direto, converse no chat flutuante com emojis e inicie somente quando você apertar Iniciar!</div>
+                  <div class="sub" style="color:#93c5fd; margin-top:4px;">💬 Chat flutuante com notificações sonoras e emojis incluído!</div>
+                  <button type="button" class="primary" id="btnMgEnterOnlineLobby" style="width:100%; margin-top:auto; padding:12px 16px; font-size:0.94rem; font-weight:900;">
+                    🌐 Entrar no Lobby Online →
+                  </button>
+                </div>
+              ` : ""}
+            </div>
+          </div>
+          ${isAdmin && mg.fiscalizacaoEnabled !== false ? renderMgSoloAdminAuditPanelHtml(mg) : ""}
+        `;
+
+        document.getElementById("btnMgChoiceBackHub").onclick = () => { stopMgTickTimer(); secaoPrincipal = "CURSOS_HUB"; renderAll(); };
+        const btnEdC = document.getElementById("btnMgChoiceEdit");
+        if (btnEdC) btnEdC.onclick = () => openMinigameEditorModal(mg);
+        const btnFiC = document.getElementById("btnMgChoiceFiscal");
+        if (btnFiC) btnFiC.onclick = () => {
+          mgFiscalHubMode = true;
+          Promise.all([fetchBattleRoomsOnline().catch(() => {}), fetchPosseOnlineRooms().catch(() => {}), fetchMgSoloSessionsOnline().catch(() => {}), fetchMgSoloCheatLogsOnline().catch(() => {})]).then(() => renderAll());
+          renderAll();
+        };
+        const selFilt = document.getElementById("selMgChoiceFilter");
+        if (selFilt) selFilt.onchange = (e) => { mgEntrySoloFilter = e.target.value; };
+        const btnSoloNow = document.getElementById("btnMgStartSoloNow");
+        if (btnSoloNow) btnSoloNow.onclick = () => {
+          possePlayMode = "solo";
+          initMinigameSession(mg, mgEntrySoloFilter || "misto");
+          renderAll();
+        };
+        const btnOnlineNow = document.getElementById("btnMgEnterOnlineLobby");
+        if (btnOnlineNow) btnOnlineNow.onclick = () => {
+          stopMgTickTimer();
+          possePlayMode = "online";
+          posseOnlineSpectatorMode = false;
+          lastPosseOnlineRenderSig = "";
+          ensurePosseOnlinePolling();
+          renderAll();
+          fetchPosseOnlineRooms().then(() => {
+            if (secaoPrincipal === "MINIGAME_ARENA" && possePlayMode === "online") {
+              renderPosseOnlineView(mg, getWorkspace(), displayName, true);
+            }
+          });
+        };
+        if (isAdmin && mg.fiscalizacaoEnabled !== false) bindMgSoloAdminAuditPanelEvents(mainContent, mg);
+        return;
       }
       const st = mgSession;
 
@@ -14714,7 +14992,7 @@ Retorne APENAS um JSON válido neste formato:
         document.getElementById("btnMgReturnCourses").onclick = () => { stopMgTickTimer(); secaoPrincipal = "CURSOS_HUB"; renderAll(); };
         document.getElementById("btnMgPlayAgain").onclick = () => { initMinigameSession(mg, st.modeFilter); renderAll(); };
         const btnSwOnFinal = document.getElementById("btnSwitchPosseOnline");
-        if (btnSwOnFinal) btnSwOnFinal.onclick = () => { stopMgTickTimer(); possePlayMode = "online"; posseOnlineSpectatorMode = false; ensurePosseOnlinePolling(); fetchPosseOnlineRooms().then(() => renderAll()); renderAll(); };
+        if (btnSwOnFinal) btnSwOnFinal.onclick = () => { stopMgTickTimer(); possePlayMode = "online"; posseOnlineSpectatorMode = false; lastPosseOnlineRenderSig = ""; ensurePosseOnlinePolling(); renderAll(); fetchPosseOnlineRooms().then(() => { if (secaoPrincipal === "MINIGAME_ARENA" && possePlayMode === "online") renderPosseOnlineView(mg, getWorkspace(), displayName, true); }); };
         const btnFiscF = document.getElementById("btnMgOpenFiscalFinal");
         if (btnFiscF) btnFiscF.onclick = () => { mgFiscalHubMode = true; renderAll(); };
         updateBattleAntiCheatState();
@@ -14975,9 +15253,14 @@ Retorne APENAS um JSON válido neste formato:
         stopMgTickTimer();
         possePlayMode = "online";
         posseOnlineSpectatorMode = false;
+        lastPosseOnlineRenderSig = "";
         ensurePosseOnlinePolling();
-        fetchPosseOnlineRooms().then(() => { if (secaoPrincipal === "MINIGAME_ARENA" && possePlayMode === "online") renderAll(); });
         renderAll();
+        fetchPosseOnlineRooms().then(() => {
+          if (secaoPrincipal === "MINIGAME_ARENA" && possePlayMode === "online") {
+            renderPosseOnlineView(mg, getWorkspace(), displayName, true);
+          }
+        });
       };
       const btnSwSoloSelf = document.getElementById("btnSwitchPosseSolo");
       if (btnSwSoloSelf) btnSwSoloSelf.onclick = () => { possePlayMode = "solo"; renderAll(); };
@@ -16432,6 +16715,245 @@ Retorne APENAS JSON válido:
       `).join("");
     }
 
+    function computePosseOnlineUiSig(mg, activeRoom, userKey, isAdmin) {
+      if (activeRoom) {
+        const pListSig = Object.values(activeRoom.players || {})
+          .sort((a, b) => String(a.key || "").localeCompare(String(b.key || "")))
+          .map(p => `${p.key}:${p.degrau || 0}:${p.acertos || 0}:${p.erros || 0}:${p.vidas || 0}:${p.premioAtual || 0}:${p.premioFinal || 0}:${p.finished ? 1 : 0}:${p.endReason || ""}:${(p.respostasLog || []).length}`)
+          .join("|");
+        const cheatCnt = getPosseRoomCheatLogsList(activeRoom).length;
+        return `room:${mg.id}:${activeRoom.id}:${activeRoom.status}:${activeRoom.hostKey}:${activeRoom.maxPlayers}:${activeRoom.minPlayers}:${pListSig}:c${cheatCnt}:s${posseOnlineStarting ? 1 : 0}:sp${posseOnlineSpectatorMode ? 1 : 0}:lc${posseOnlineLinkCopiedMsg ? 1 : 0}:e${posseOnlineErrMsg}`;
+      }
+      const roomsSig = getRoomsForMinigame(mg.id)
+        .map(r => `${r.id}:${r.status}:${Object.keys(r.players || {}).length}/${r.maxPlayers}:${r.nome || ""}`)
+        .join("|");
+      const soloSnapCnt = isAdmin ? Object.keys(mgSoloSessionsCache || {}).length : 0;
+      const soloAlertCnt = isAdmin ? Object.keys(mgSoloCheatLogsCache || {}).length : 0;
+      return `lobby:${mg.id}:${roomsSig}:mp${posseOnlineFormMaxPlayers}:f${posseOnlineFormModeFilter}:t${posseOnlineFormTempo}:ai${posseOnlineFormUseAi ? 1 : 0}:e${posseOnlineErrMsg}:i${posseOnlineInfoMsg}:sc${soloSnapCnt}:ac${soloAlertCnt}`;
+    }
+
+    function renderPosseFloatingChat(forceRebuild = false) {
+      const userKey = getActiveUserKey();
+      const room = posseOnlineActiveRoomId ? posseOnlineRoomsCache[posseOnlineActiveRoomId] : null;
+      const existingRoot = document.getElementById("posseFloatingChatRoot");
+
+      const battleChatPriority = Boolean(secaoPrincipal === "BATALHA_ONLINE" && battleActiveRoomId && battleRoomsCache[battleActiveRoomId]);
+      if (!userKey || !room || battleChatPriority) {
+        if (existingRoot) existingRoot.remove();
+        return;
+      }
+
+      const msgs = getPosseOnlineChatArray(room).slice(-60);
+      const latestMsg = msgs.length ? msgs[msgs.length - 1] : null;
+      const latestTs = latestMsg ? Number(latestMsg.ts || 0) : 0;
+      const msgsSig = `${msgs.length}_${latestTs}`;
+
+      if (posseChatLastRoomId !== room.id) {
+        posseChatLastRoomId = room.id;
+        posseChatLastSeenTs = latestTs;
+        posseChatLastNotifiedTs = latestTs;
+      }
+
+      if (!posseChatMinimized && !posseChatBlocked) {
+        posseChatLastSeenTs = Math.max(posseChatLastSeenTs, latestTs);
+        posseChatLastNotifiedTs = Math.max(posseChatLastNotifiedTs, latestTs);
+      }
+
+      const unreadMsgs = posseChatMinimized && !posseChatBlocked
+        ? msgs.filter(m => Number(m.ts || 0) > posseChatLastSeenTs && m.authorKey !== userKey && m.authorKey !== "system")
+        : [];
+      const unreadCount = unreadMsgs.length;
+
+      if (unreadCount > 0 && latestTs > posseChatLastNotifiedTs) {
+        posseChatLastNotifiedTs = latestTs;
+        playBattleBeep(1046, 95, 0.14);
+        setTimeout(() => playBattleBeep(1318, 110, 0.12), 110);
+      }
+
+      // ATUALIZAÇÃO INCREMENTAL (NÃO DESTRÓI O INPUT ENQUANTO O USUÁRIO DIGITA!)
+      if (!forceRebuild && !posseChatBlocked && !posseChatMinimized && existingRoot && existingRoot.dataset.mode === "open" && existingRoot.dataset.roomId === room.id) {
+        const scrollEl = document.getElementById("posseChatMsgsScroll");
+        if (scrollEl && scrollEl.dataset.sig !== msgsSig) {
+          scrollEl.dataset.sig = msgsSig;
+          scrollEl.innerHTML = renderPosseOnlineChatMsgsHtml(room, userKey);
+          scrollEl.scrollTop = scrollEl.scrollHeight;
+        }
+        return;
+      }
+
+      if (existingRoot) existingRoot.remove();
+
+      const wrap = document.createElement("div");
+      wrap.id = "posseFloatingChatRoot";
+      wrap.dataset.roomId = room.id;
+
+      if (posseChatBlocked) {
+        wrap.dataset.mode = "blocked";
+        wrap.innerHTML = `
+          <button type="button" class="battle-chat-fab" id="btnUnblockPosseChat" style="background:#334155; border-color:#64748b;">
+            🔇 Chat Bloqueado (Desbloquear)
+          </button>
+        `;
+        document.body.appendChild(wrap);
+        document.getElementById("btnUnblockPosseChat").onclick = () => {
+          posseChatBlocked = false;
+          renderPosseFloatingChat(true);
+        };
+        return;
+      }
+
+      if (posseChatMinimized) {
+        wrap.dataset.mode = "min";
+        const lastUnread = unreadCount > 0 ? unreadMsgs[unreadMsgs.length - 1] : null;
+        const previewTxt = lastUnread ? `${lastUnread.author}: ${String(lastUnread.texto || "").slice(0, 22)}${String(lastUnread.texto || "").length > 22 ? "..." : ""}` : "";
+        wrap.innerHTML = `
+          <button type="button" class="battle-chat-fab ${unreadCount > 0 ? "has-unread" : ""}" id="btnRestorePosseChat" title="${mgEscHtml(previewTxt ? `Nova mensagem — ${previewTxt}` : "Abrir chat da sala")}">
+            ${unreadCount > 0 ? "🔔" : "💬"} ${unreadCount > 0 ? `Nova mensagem` : `Chat da Sala (${msgs.length})`}
+            ${unreadCount > 0 ? `<span class="battle-chat-unread-badge">+${unreadCount}</span>` : ""}
+          </button>
+        `;
+        document.body.appendChild(wrap);
+        document.getElementById("btnRestorePosseChat").onclick = () => {
+          posseChatMinimized = false;
+          posseChatLastSeenTs = Math.max(posseChatLastSeenTs, latestTs);
+          posseChatLastNotifiedTs = Math.max(posseChatLastNotifiedTs, latestTs);
+          renderPosseFloatingChat(true);
+          setTimeout(() => {
+            const inpEl = document.getElementById("inputPosseChatMsg");
+            if (inpEl) inpEl.focus();
+          }, 30);
+        };
+        return;
+      }
+
+      const displayName = root.usuarios[userKey]?.apelido || userKey;
+      wrap.dataset.mode = "open";
+      wrap.innerHTML = `
+        <div class="battle-chat-box">
+          <div class="battle-chat-header">
+            <div>
+              <div style="font-size:0.8rem; font-weight:800; color:#ffffff;">💬 Chat — ${mgEscHtml(room.nome)}</div>
+              <div style="font-size:0.68rem; color:#93c5fd; font-family:'JetBrains Mono',monospace;">
+                ${mgEscHtml(room.gameTitulo || "Minigame")} • Chat ao vivo liberado
+              </div>
+            </div>
+            <div style="display:flex; gap:4px;">
+              ${isCurrentAdmin() ? `<button type="button" id="btnClearPosseChatAdmin" title="Limpar chat (Admin/Mestre)" style="padding:4px 7px; font-size:0.72rem;">🧹</button>` : ""}
+              <button type="button" id="btnMinPosseChat" title="Minimizar chat" style="padding:4px 8px; font-size:0.75rem;">—</button>
+              <button type="button" id="btnBlockPosseChat" title="Bloquear/Silenciar chat" class="danger" style="padding:4px 8px; font-size:0.75rem;">🔇</button>
+            </div>
+          </div>
+          <div class="battle-chat-msgs" id="posseChatMsgsScroll" data-sig="${msgsSig}">
+            ${renderPosseOnlineChatMsgsHtml(room, userKey)}
+          </div>
+          ${posseChatEmojiOpen ? `
+            <div class="chat-emoji-tray" id="posseChatEmojiTray">
+              ${ONLINE_CHAT_EMOJIS.map(em => `<button type="button" class="chat-emoji-btn" data-posse-emoji="${em}">${em}</button>`).join("")}
+            </div>
+          ` : ""}
+          <div class="battle-chat-input-row">
+            <button type="button" id="btnTogglePosseEmoji" class="chat-emoji-toggle-btn ${posseChatEmojiOpen ? "active" : ""}" title="Inserir emoji">😊</button>
+            <input type="text" id="inputPosseChatMsg" value="${(posseOnlineChatDraft || "").replace(/"/g, "&quot;")}" placeholder="Digite no chat da sala..." style="flex:1; padding:7px 10px; font-size:0.8rem; border-radius:8px; background:#020617; color:#fff; border:1px solid #334155;" />
+            <button type="button" id="btnSendPosseChat" class="primary" style="padding:7px 12px; font-size:0.78rem;">Enviar</button>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(wrap);
+
+      const scrollEl = document.getElementById("posseChatMsgsScroll");
+      if (scrollEl) scrollEl.scrollTop = scrollEl.scrollHeight;
+
+      wrap.addEventListener("mousedown", (e) => e.stopPropagation());
+      wrap.addEventListener("click", (e) => e.stopPropagation());
+      wrap.addEventListener("keydown", (e) => e.stopPropagation());
+
+      const btnClearAdm = document.getElementById("btnClearPosseChatAdmin");
+      if (btnClearAdm) {
+        btnClearAdm.onclick = async () => {
+          const liveR = posseOnlineActiveRoomId ? posseOnlineRoomsCache[posseOnlineActiveRoomId] : null;
+          if (!liveR) return;
+          const sysMsg = {
+            id: "sys_clr_" + Date.now(),
+            authorKey: "system",
+            author: "COMANDO",
+            hora: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }),
+            ts: Date.now(),
+            texto: "Chat limpo pelo Mestre/Admin."
+          };
+          liveR.chat = { [sysMsg.id]: sysMsg };
+          await patchPosseOnlineRoom(liveR.id, { chat: liveR.chat });
+          renderPosseFloatingChat(false);
+        };
+      }
+      document.getElementById("btnMinPosseChat").onclick = () => {
+        posseChatMinimized = true;
+        posseChatEmojiOpen = false;
+        renderPosseFloatingChat(true);
+      };
+      document.getElementById("btnBlockPosseChat").onclick = () => {
+        posseChatBlocked = true;
+        posseChatEmojiOpen = false;
+        renderPosseFloatingChat(true);
+      };
+      const btnToggleEm = document.getElementById("btnTogglePosseEmoji");
+      if (btnToggleEm) {
+        btnToggleEm.onmousedown = (e) => e.preventDefault();
+        btnToggleEm.onclick = () => {
+          posseChatEmojiOpen = !posseChatEmojiOpen;
+          renderPosseFloatingChat(true);
+          setTimeout(() => {
+            const inpEl = document.getElementById("inputPosseChatMsg");
+            if (inpEl) inpEl.focus();
+          }, 20);
+        };
+      }
+      wrap.querySelectorAll("[data-posse-emoji]").forEach(btn => {
+        btn.onmousedown = (e) => e.preventDefault();
+        btn.onclick = () => {
+          const inpEl = document.getElementById("inputPosseChatMsg");
+          insertEmojiAtCursor(inpEl, btn.getAttribute("data-posse-emoji"), v => { posseOnlineChatDraft = v; });
+        };
+      });
+      const inp = document.getElementById("inputPosseChatMsg");
+      const btnSend = document.getElementById("btnSendPosseChat");
+      if (inp) {
+        inp.oninput = (e) => { posseOnlineChatDraft = e.target.value; };
+        inp.onkeydown = (e) => {
+          e.stopPropagation();
+          if (e.key === "Enter") {
+            e.preventDefault();
+            if (btnSend) btnSend.click();
+          }
+        };
+      }
+      if (btnSend) {
+        btnSend.onmousedown = (e) => { e.preventDefault(); };
+        btnSend.onclick = async () => {
+          const liveR = posseOnlineActiveRoomId ? posseOnlineRoomsCache[posseOnlineActiveRoomId] : null;
+          if (!liveR) return;
+          const currentInp = document.getElementById("inputPosseChatMsg");
+          const txt = ((currentInp ? currentInp.value : posseOnlineChatDraft) || "").trim();
+          if (!txt) return;
+          const isSpec = posseOnlineSpectatorMode && isCurrentAdmin();
+          const msgObj = {
+            id: "m_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
+            authorKey: userKey,
+            author: isSpec ? `🛡️ [FISCAL] ${displayName}` : displayName,
+            hora: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }),
+            ts: Date.now(),
+            texto: txt.slice(0, 260)
+          };
+          posseOnlineChatDraft = "";
+          if (currentInp) {
+            currentInp.value = "";
+            currentInp.focus();
+          }
+          await sendPosseOnlineChatMsg(liveR.id, msgObj);
+          renderPosseFloatingChat(false);
+        };
+      }
+    }
+
     function ensurePosseOnlinePolling() {
       if (posseOnlinePollTimer) return;
       posseOnlinePollTimer = setInterval(async () => {
@@ -16459,44 +16981,49 @@ Retorne APENAS JSON válido:
           creditPosseOnlineResultOnce(room);
         }
 
+        // Sempre atualiza o chat flutuante (notificações, som e mensagens novas) SEM piscar a tela!
+        renderPosseFloatingChat(false);
+
         if (secaoPrincipal !== "MINIGAME_ARENA" || possePlayMode !== "online" || mgFiscalHubMode || mgSoloInspectSessionId) return;
 
         const myP = room && room.players ? room.players[userKey] : null;
         if (room && room.status === "running" && !posseOnlineSpectatorMode && myP && !myP.finished && prevStatus === "running") {
           const rivalsEl = document.getElementById("posseOnlineRivalsLive");
-          if (rivalsEl) rivalsEl.innerHTML = renderPosseOnlineRivalsHtml(room, userKey);
+          if (rivalsEl) {
+            const nextRivals = renderPosseOnlineRivalsHtml(room, userKey);
+            if (rivalsEl.dataset.sig !== nextRivals) {
+              rivalsEl.dataset.sig = nextRivals;
+              rivalsEl.innerHTML = nextRivals;
+            }
+          }
           const adminLogsBox = document.getElementById("posseAdminLiveLogsMount");
-          if (adminLogsBox) adminLogsBox.innerHTML = buildPosseAdminCheatLogsHtml(room);
-          const chatEl = document.getElementById("posseOnlineChatMsgs");
-          if (chatEl) {
-            const arr = getPosseOnlineChatArray(room);
-            if (chatEl.dataset.sig !== String(arr.length)) {
-              chatEl.dataset.sig = String(arr.length);
-              chatEl.innerHTML = renderPosseOnlineChatMsgsHtml(room, userKey);
-              chatEl.scrollTop = chatEl.scrollHeight;
+          if (adminLogsBox) {
+            const nextLogs = buildPosseAdminCheatLogsHtml(room);
+            if (adminLogsBox.dataset.sig !== nextLogs) {
+              adminLogsBox.dataset.sig = nextLogs;
+              adminLogsBox.innerHTML = nextLogs;
             }
           }
           return;
         }
 
         const activeEl = document.activeElement;
+        const chatRootEl = document.getElementById("posseFloatingChatRoot");
+        const isInsideChat = Boolean(chatRootEl && activeEl && chatRootEl.contains(activeEl));
         const isTyping = Boolean(activeEl && (activeEl.tagName === "INPUT" || activeEl.tagName === "TEXTAREA" || activeEl.tagName === "SELECT"));
         const statusChanged = prevStatus !== newStatus || (posseOnlineActiveRoomId && !room);
-        if (!isTyping || statusChanged) {
+        if ((!isTyping && !isInsideChat) || statusChanged) {
           const mg = root.minigames.find(m => m.id === activeMinigameId) || root.minigames.find(m => m.tipo === "QUIZ_PROGRESSIVO") || root.minigames[0];
-          if (mg) renderPosseOnlineView(mg, getWorkspace(), root.usuarios[userKey]?.apelido || userKey);
+          if (mg) renderPosseOnlineView(mg, getWorkspace(), root.usuarios[userKey]?.apelido || userKey, true);
         } else if (room) {
-          const chatEl = document.getElementById("posseOnlineChatMsgs");
-          if (chatEl) {
-            const arr = getPosseOnlineChatArray(room);
-            if (chatEl.dataset.sig !== String(arr.length)) {
-              chatEl.dataset.sig = String(arr.length);
-              chatEl.innerHTML = renderPosseOnlineChatMsgsHtml(room, userKey);
-              chatEl.scrollTop = chatEl.scrollHeight;
+          const adminLogsBox = document.getElementById("posseAdminLiveLogsMount");
+          if (adminLogsBox) {
+            const nextLogs = buildPosseAdminCheatLogsHtml(room);
+            if (adminLogsBox.dataset.sig !== nextLogs) {
+              adminLogsBox.dataset.sig = nextLogs;
+              adminLogsBox.innerHTML = nextLogs;
             }
           }
-          const adminLogsBox = document.getElementById("posseAdminLiveLogsMount");
-          if (adminLogsBox) adminLogsBox.innerHTML = buildPosseAdminCheatLogsHtml(room);
         }
       }, 2500);
     }
@@ -16523,9 +17050,16 @@ Retorne APENAS JSON válido:
       activeMinigameId = mg.id;
       secaoPrincipal = "MINIGAME_ARENA";
       possePlayMode = "online";
+      posseOnlineActiveRoomId = null;
+      posseOnlineSession = null;
       posseOnlineSpectatorMode = false;
+      posseChatEmojiOpen = false;
+      battleChatEmojiOpen = false;
+      lastPosseOnlineRenderSig = "";
+      lastBattleOnlineRenderSig = "";
       mgFiscalHubMode = false;
       mgSoloInspectSessionId = null;
+      lastPosseOnlineRenderSig = "";
       posseOnlineErrMsg = "";
       const displayName = root.usuarios[userKey]?.apelido || userKey;
       const isAdmin = isCurrentAdmin();
@@ -16558,44 +17092,7 @@ Retorne APENAS JSON válido:
       renderAll();
     }
 
-    function bindPosseOnlineChatWidget(room, userKey, displayName) {
-      const inp = document.getElementById("inpPosseOnlineChat");
-      const btn = document.getElementById("btnSendPosseOnlineChat");
-      const box = document.getElementById("posseOnlineChatMsgs");
-      if (box) {
-        box.dataset.sig = String(getPosseOnlineChatArray(room).length);
-        box.scrollTop = box.scrollHeight;
-      }
-      if (!inp || !btn) return;
-      inp.value = posseOnlineChatDraft;
-      inp.oninput = (e) => { posseOnlineChatDraft = e.target.value; };
-      const doSend = async () => {
-        const txt = (inp.value || "").trim();
-        if (!txt) return;
-        posseOnlineChatDraft = "";
-        inp.value = "";
-        const isSpec = posseOnlineSpectatorMode && isCurrentAdmin();
-        const msgObj = {
-          id: "m_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
-          authorKey: userKey,
-          author: isSpec ? `🛡️ [FISCAL] ${displayName}` : displayName,
-          hora: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }),
-          ts: Date.now(),
-          texto: txt.slice(0, 260)
-        };
-        await sendPosseOnlineChatMsg(room.id, msgObj);
-        const liveR = posseOnlineRoomsCache[room.id] || room;
-        if (box) {
-          box.dataset.sig = String(getPosseOnlineChatArray(liveR).length);
-          box.innerHTML = renderPosseOnlineChatMsgsHtml(liveR, userKey);
-          box.scrollTop = box.scrollHeight;
-        }
-      };
-      btn.onclick = doSend;
-      inp.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); doSend(); } };
-    }
-
-    function renderPosseOnlineView(mg, ws, displayName) {
+    function renderPosseOnlineView(mg, ws, displayName, isPollUpdate = false) {
       ensurePosseOnlinePolling();
       const mainContent = document.getElementById("mainContent");
       const userKey = getActiveUserKey();
@@ -16613,6 +17110,17 @@ Retorne APENAS JSON válido:
         posseOnlineSession = null;
         stopPosseOnlineTickTimer();
       }
+
+      // ANTI-PISCA: durante polling automático, se nada mudou na tela, NÃO reescreve o DOM!
+      const nextUiSig = computePosseOnlineUiSig(mg, activeRoom, userKey, isAdmin);
+      if (isPollUpdate && nextUiSig === lastPosseOnlineRenderSig) {
+        renderPosseFloatingChat(false);
+        return;
+      }
+      lastPosseOnlineRenderSig = nextUiSig;
+      const stageAnimCls = isPollUpdate ? "" : "anim-enter";
+      const popAnimCls = isPollUpdate ? "" : "anim-pop";
+      renderPosseFloatingChat(false);
 
       const modeHeaderHtml = `
         <div class="posse-stage-banner">
@@ -16639,7 +17147,7 @@ Retorne APENAS JSON válido:
         const bBack = document.getElementById("btnPosseOnBackHub");
         if (bBack) bBack.onclick = () => { stopPosseOnlineTickTimer(); secaoPrincipal = "CURSOS_HUB"; updateBattleAntiCheatState(); renderAll(); };
         const bSolo = document.getElementById("btnPosseGoSolo");
-        if (bSolo) bSolo.onclick = () => { stopPosseOnlineTickTimer(); posseOnlineSpectatorMode = false; possePlayMode = "solo"; initMinigameSession(mg, "misto"); updateBattleAntiCheatState(); renderAll(); };
+        if (bSolo) bSolo.onclick = () => { stopPosseOnlineTickTimer(); posseOnlineSpectatorMode = false; possePlayMode = "choose"; mgSession = null; updateBattleAntiCheatState(); renderAll(); };
         const bSnd = document.getElementById("btnPosseOnSound");
         if (bSnd) bSnd.onclick = () => { mgSoundEnabled = !mgSoundEnabled; renderAll(); };
         const bFisc = document.getElementById("btnPosseOpenFiscalHub");
@@ -16719,7 +17227,7 @@ Retorne APENAS JSON válido:
         const emptySlots = Math.max(0, maxP - playersList.length);
 
         mainContent.innerHTML = `
-          <div class="posse-stage anim-enter">
+          <div class="posse-stage ${stageAnimCls}">
             ${modeHeaderHtml}
 
             <div class="row-controls" style="margin-bottom:10px;">
@@ -16763,31 +17271,27 @@ Retorne APENAS JSON válido:
               </div>
             </div>
 
-            <div class="post-actions" style="margin-top:14px;">
-              ${(isHost || isAdmin) ? `
+            <div class="sub" style="margin-top:10px; color:#fde68a; font-weight:700;">
+              🔒 Início 100% Manual: a partida <strong>NÃO</strong> inicia sozinha quando outros jogadores entram — somente o anfitrião (<strong>${mgEscHtml(activeRoom.hostNome)}</strong>) inicia clicando no botão abaixo. O chat flutuante com emojis já está ativo no canto inferior direito!
+            </div>
+
+            <div class="post-actions" style="margin-top:12px;">
+              ${isHost ? `
                 <button type="button" class="success" id="btnPosseStartMatch" ${(!canStart || posseOnlineStarting) ? "disabled" : ""} style="padding:11px 18px; font-size:0.92rem;">
                   ${posseOnlineStarting ? "⏳ Preparando Questões..." : (canStart ? `🚀 Iniciar Partida Agora (${playersList.length}/${maxP} jogadores)` : `⏳ Aguarde pelo menos ${minP} jogadores para iniciar`)}
                 </button>
                 <button type="button" class="danger" id="btnPosseDeleteRoom" ${posseOnlineStarting ? "disabled" : ""}>🗑️ Excluir Sala</button>
-              ` : `<div class="save-badge cloud-ok">⏳ Aguardando ${mgEscHtml(activeRoom.hostNome)} iniciar a partida...</div>`}
+              ` : `<div class="save-badge cloud-ok">🔒 Somente o anfitrião (${mgEscHtml(activeRoom.hostNome)}) pode iniciar a partida. Aguardando...</div>`}
             </div>
 
             ${buildPosseAdminControlBar(activeRoom, isSpec)}
 
-            <div class="posse-online-chat-box">
-              <strong style="font-size:0.84rem; color:#93c5fd;">💬 Chat da Sala (Ao Vivo)</strong>
-              <div id="posseOnlineChatMsgs" class="posse-online-chat-msgs">${renderPosseOnlineChatMsgsHtml(activeRoom, userKey)}</div>
-              <div style="display:flex; gap:8px;">
-                <input type="text" id="inpPosseOnlineChat" class="comment-input-solid" placeholder="Mande um QAP para os jogadores..." style="padding:8px 12px; font-size:0.82rem;" />
-                <button type="button" class="primary" id="btnSendPosseOnlineChat">Enviar</button>
-              </div>
-            </div>
+
           </div>
         `;
 
         bindCommonHeader();
         bindPosseAdminControls(activeRoom);
-        bindPosseOnlineChatWidget(activeRoom, userKey, displayName);
         updateBattleAntiCheatState();
 
         document.getElementById("btnPosseCopyLink").onclick = () => copyPosseOnlineRoomLink(activeRoom.id);
@@ -16821,6 +17325,8 @@ Retorne APENAS JSON válido:
         };
         const btnStart = document.getElementById("btnPosseStartMatch");
         if (btnStart) btnStart.onclick = async () => {
+          if (activeRoom.hostKey !== userKey) return;
+          if (posseOnlineStarting) return;
           posseOnlineStarting = true;
           posseOnlineErrMsg = "";
           renderAll();
@@ -16884,7 +17390,7 @@ Retorne APENAS JSON válido:
           const resList = Array.isArray(activeRoom.reservas) ? activeRoom.reservas : [];
 
           mainContent.innerHTML = `
-            <div class="posse-stage anim-enter" style="border-color:#38bdf8;">
+            <div class="posse-stage ${stageAnimCls}" style="border-color:#38bdf8;">
               ${modeHeaderHtml}
 
               <div class="row-controls" style="margin-bottom:10px;">
@@ -16933,14 +17439,7 @@ Retorne APENAS JSON válido:
 
               ${renderPossePlayerAnswersLogHtml(activeRoom, "📡 Acompanhamento ao Vivo — Questões de Cada Participante")}
 
-              <div class="posse-online-chat-box">
-                <strong style="font-size:0.84rem; color:#93c5fd;">💬 Chat da Sala (Visão do Fiscal)</strong>
-                <div id="posseOnlineChatMsgs" class="posse-online-chat-msgs">${renderPosseOnlineChatMsgsHtml(activeRoom, userKey)}</div>
-                <div style="display:flex; gap:8px;">
-                  <input type="text" id="inpPosseOnlineChat" class="comment-input-solid" placeholder="Enviar aviso oficial de fiscalização..." style="padding:8px 12px; font-size:0.82rem;" />
-                  <button type="button" class="primary" id="btnSendPosseOnlineChat">Enviar</button>
-                </div>
-              </div>
+
 
               <div class="panel" style="margin-top:14px; border-color:#f59e0b;">
                 <strong style="color:#fbbf24; font-size:0.96rem;">📋 Gabarito Oficial das 16 Questões da Sala (Exclusivo ADM / Mestre)</strong>
@@ -16965,8 +17464,7 @@ Retorne APENAS JSON válido:
 
           bindCommonHeader();
           bindPosseAdminControls(activeRoom);
-          bindPosseOnlineChatWidget(activeRoom, userKey, displayName);
-          document.getElementById("btnPosseExitSpectator").onclick = () => {
+            document.getElementById("btnPosseExitSpectator").onclick = () => {
             posseOnlineActiveRoomId = null;
             posseOnlineSpectatorMode = false;
             renderAll();
@@ -16986,7 +17484,7 @@ Retorne APENAS JSON válido:
           const lastQ = posseOnlineSession && posseOnlineSession.roomId === activeRoom.id ? posseOnlineSession.currentQ : null;
 
           mainContent.innerHTML = `
-            <div class="posse-stage anim-pop">
+            <div class="posse-stage ${popAnimCls}">
               ${modeHeaderHtml}
 
               <div style="text-align:center; margin-bottom:16px;">
@@ -17058,21 +17556,13 @@ Retorne APENAS JSON válido:
                 ${(isHost || isAdmin) ? `<button type="button" class="danger" id="btnPosseDelAfter">🗑️ Excluir Sala</button>` : ""}
               </div>
 
-              <div class="posse-online-chat-box">
-                <strong style="font-size:0.84rem; color:#93c5fd;">💬 Chat Pós-Partida</strong>
-                <div id="posseOnlineChatMsgs" class="posse-online-chat-msgs">${renderPosseOnlineChatMsgsHtml(activeRoom, userKey)}</div>
-                <div style="display:flex; gap:8px;">
-                  <input type="text" id="inpPosseOnlineChat" class="comment-input-solid" placeholder="Comente o resultado com a turma..." style="padding:8px 12px; font-size:0.82rem;" />
-                  <button type="button" class="primary" id="btnSendPosseOnlineChat">Enviar</button>
-                </div>
-              </div>
+
             </div>
           `;
 
           bindCommonHeader();
           bindPosseAdminControls(activeRoom);
-          bindPosseOnlineChatWidget(activeRoom, userKey, displayName);
-          document.getElementById("btnPosseBackLobby").onclick = () => {
+            document.getElementById("btnPosseBackLobby").onclick = () => {
             posseOnlineActiveRoomId = null;
             posseOnlineSpectatorMode = false;
             posseOnlineSession = null;
@@ -17180,7 +17670,7 @@ Retorne APENAS JSON válido:
         ` : "";
 
         mainContent.innerHTML = `
-          <div class="posse-stage anim-enter">
+          <div class="posse-stage ${stageAnimCls}">
             ${modeHeaderHtml}
 
             <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px;">
@@ -17283,14 +17773,7 @@ Retorne APENAS JSON válido:
 
                 ${buildPosseAdminControlBar(activeRoom, false)}
 
-                <div class="posse-online-chat-box">
-                  <strong style="font-size:0.82rem; color:#93c5fd;">💬 Chat Rápido da Sala</strong>
-                  <div id="posseOnlineChatMsgs" class="posse-online-chat-msgs" style="max-height:110px;">${renderPosseOnlineChatMsgsHtml(activeRoom, userKey)}</div>
-                  <div style="display:flex; gap:8px;">
-                    <input type="text" id="inpPosseOnlineChat" class="comment-input-solid" placeholder="Mande uma mensagem..." style="padding:7px 10px; font-size:0.8rem;" />
-                    <button type="button" class="primary" id="btnSendPosseOnlineChat" style="padding:7px 12px;">Enviar</button>
-                  </div>
-                </div>
+
               </div>
 
               <!-- Coluna Direita: Placar Ao Vivo dos Rivais (+ Escada de 16 Degraus se Quiz Progressivo) -->
@@ -17316,7 +17799,6 @@ Retorne APENAS JSON válido:
         bindCommonHeader();
         bindPosseAdminControls(activeRoom);
         bindAntiPrintHoldBarEvents(mainContent);
-        bindPosseOnlineChatWidget(activeRoom, userKey, displayName);
         updateBattleAntiCheatState();
 
         document.getElementById("btnPosseOnStopSafe").onclick = () => finishLocalPosseOnlinePlayer(activeRoom, "stopped");
@@ -17559,7 +18041,7 @@ Retorne APENAS JSON válido:
       const formatPresets = [...new Set(candidateSizes)].sort((a, b) => a - b);
 
       mainContent.innerHTML = `
-        <div class="posse-stage anim-enter">
+        <div class="posse-stage ${stageAnimCls}">
           ${modeHeaderHtml}
 
           ${posseOnlineErrMsg ? `<div class="msg-err" style="margin-bottom:10px;">${mgEscHtml(posseOnlineErrMsg)}</div>` : ""}
@@ -17780,7 +18262,11 @@ Retorne APENAS JSON válido:
         await savePosseOnlineRoom(roomObj);
         posseOnlineActiveRoomId = rid;
         posseOnlineSpectatorMode = false;
+        posseOnlineSession = null;
         posseOnlineFormNome = "";
+        posseChatMinimized = false;
+        posseChatBlocked = false;
+        lastPosseOnlineRenderSig = "";
         renderAll();
       };
 
@@ -17818,6 +18304,10 @@ Retorne APENAS JSON válido:
             finished: false
           });
           posseOnlineActiveRoomId = rid;
+          posseOnlineSession = null;
+          posseChatMinimized = false;
+          posseChatBlocked = false;
+          lastPosseOnlineRenderSig = "";
           renderAll();
         };
       });
@@ -19997,6 +20487,7 @@ Retorne APENAS um JSON válido:
         renderCursosHubView(ws, displayName);
         renderFloatingSupportWidget();
         if (typeof renderBattleFloatingChat === 'function') renderBattleFloatingChat(false);
+        if (typeof renderPosseFloatingChat === 'function') renderPosseFloatingChat(false);
         renderFloatingTimerWidget();
         refreshIcons();
         if (pendingBattleRoomLinkId && getActiveUserKey() && typeof tryConsumePendingBattleRoomLink === 'function') {
@@ -20136,6 +20627,7 @@ Retorne APENAS um JSON válido:
 
       renderFloatingSupportWidget();
       if (typeof renderBattleFloatingChat === 'function') renderBattleFloatingChat(false);
+      if (typeof renderPosseFloatingChat === 'function') renderPosseFloatingChat(false);
       renderFloatingTimerWidget();
       refreshIcons();
       if (pendingBattleRoomLinkId && getActiveUserKey() && typeof tryConsumePendingBattleRoomLink === 'function') {
