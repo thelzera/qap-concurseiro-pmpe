@@ -1755,7 +1755,7 @@
             <div>
               <div class="flex flex-wrap items-center gap-2">
                 <span id="siteHeaderTitle" class="font-extrabold text-lg sm:text-xl tracking-tight text-white">QAP <span class="text-amber-400">Concurseiro</span></span>
-                <span class="px-2 py-0.5 text-[10px] font-mono font-bold uppercase tracking-wider rounded-md bg-blue-500/20 text-blue-300 border border-blue-500/30">Banca AOCP</span>
+                <span id="headerBancaBadge" class="px-2 py-0.5 text-[10px] font-mono font-bold uppercase tracking-wider rounded-md bg-blue-500/20 text-blue-300 border border-blue-500/30">Banca AOCP</span>
               </div>
               <p class="text-xs text-slate-400" id="activeUserLine">Soldado PMPE • Prova: 21/02/2027 • Faça login ou cadastre-se para iniciar</p>
             </div>
@@ -1766,7 +1766,7 @@
             <i data-lucide="clock" class="w-4 h-4 text-amber-400"></i>
             <div class="text-right">
               <div id="countdownDaysBadge" class="text-xs sm:text-sm font-mono font-bold text-amber-400 leading-none">-- dias</div>
-              <div class="text-[10px] text-slate-400 leading-tight">para 21/02/2027</div>
+              <div id="countdownTargetLabel" class="text-[10px] text-slate-400 leading-tight">para 21/02/2027</div>
             </div>
           </div>
         </div>
@@ -1972,12 +1972,40 @@ Retorne APENAS um JSON válido:
     }
 
 
+    function parseDateBRToDate(dateStr) {
+      const m = String(dateStr || "").trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+      if (!m) return null;
+      const d = new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]), 23, 59, 59);
+      return isNaN(d.getTime()) ? null : d;
+    }
+
     function updateCountdownHeader() {
       const badge = document.getElementById("countdownDaysBadge");
+      const targetLbl = document.getElementById("countdownTargetLabel");
+      const bancaBadge = document.getElementById("headerBancaBadge");
+      const course = (typeof getActiveCourseObj === "function" && typeof root !== "undefined") ? getActiveCourseObj() : null;
+      const isInHub = (typeof secaoPrincipal !== "undefined" && secaoPrincipal === "CURSOS_HUB");
+
+      if (bancaBadge) {
+        if (isInHub || !course) {
+          bancaBadge.textContent = "Plataforma Multi-Cursos";
+        } else {
+          bancaBadge.textContent = course.banca || "Banca Oficial";
+        }
+      }
+
       if (!badge) return;
       const now = new Date();
-      const diffDays = Math.max(0, Math.ceil((EXAM_DATE - now) / 86400000));
-      badge.textContent = `${diffDays} dias`;
+      const targetStr = (!isInHub && course && course.dataProva) ? course.dataProva : "21/02/2027";
+      const targetDate = parseDateBRToDate(targetStr);
+      if (targetDate) {
+        const diffDays = Math.max(0, Math.ceil((targetDate - now) / 86400000));
+        badge.textContent = `${diffDays} dias`;
+        if (targetLbl) targetLbl.textContent = `para ${targetStr}`;
+      } else {
+        badge.textContent = "A definir";
+        if (targetLbl) targetLbl.textContent = targetStr || "Data da prova";
+      }
     }
 
     function refreshIcons() {
@@ -3896,10 +3924,74 @@ function formatarAlternativa(alt, idx = null) {
       return EDITAL_PMPE_COMPLETO[fallbackIdx % EDITAL_PMPE_COMPLETO.length];
     }
 
+    function hasAnyAiConfigured() {
+      const cfg = (typeof root !== "undefined" && root && root.aiConfig) ? root.aiConfig : {};
+      return Boolean((cfg.apiKey && cfg.apiKey.trim()) || (cfg.altApiKey && cfg.altApiKey.trim()));
+    }
+
+    function parseJsonFromAiText(rawText) {
+      if (!rawText) return null;
+      const cleaned = String(rawText).replace(/^\s*```(?:json)?\s*/i, "").replace(/\s*```\s*$/, "").trim();
+      try {
+        return JSON.parse(cleaned);
+      } catch (parseErr) {
+        const matchObj = cleaned.match(/\{[\s\S]*\}/);
+        if (matchObj) return JSON.parse(matchObj[0]);
+        const matchArr = cleaned.match(/\[[\s\S]*\]/);
+        if (matchArr) return JSON.parse(matchArr[0]);
+        throw parseErr;
+      }
+    }
+
+    async function callOpenAICompatibleAI(promptText, timeoutMs = 45000) {
+      const cfg = (root && root.aiConfig) ? root.aiConfig : {};
+      const altKey = (cfg.altApiKey || "").trim();
+      if (!altKey) return null;
+      const altUrl = (cfg.altProviderUrl || "https://api.groq.com/openai/v1/chat/completions").trim();
+      const altModel = (cfg.altModel || "llama-3.3-70b-versatile").trim();
+      const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+      try {
+        const res = await fetch(altUrl, {
+          method: "POST",
+          signal: ctrl ? ctrl.signal : undefined,
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${altKey}`
+          },
+          body: JSON.stringify({
+            model: altModel,
+            temperature: 0.65,
+            response_format: { type: "json_object" },
+            messages: [
+              { role: "system", content: "Responda SEMPRE e EXCLUSIVAMENTE com um JSON válido em português do Brasil." },
+              { role: "user", content: promptText }
+            ]
+          })
+        });
+        if (timer) clearTimeout(timer);
+        if (!res.ok) {
+          let detail = "";
+          try { const j = await res.json(); detail = j?.error?.message || ""; } catch (_) {}
+          throw new Error(`IA Reserva HTTP ${res.status}${detail ? `: ${detail.slice(0, 140)}` : ""}`);
+        }
+        const data = await res.json();
+        const rawText = data?.choices?.[0]?.message?.content || "";
+        return parseJsonFromAiText(rawText);
+      } catch (err) {
+        if (timer) clearTimeout(timer);
+        throw err;
+      }
+    }
+
     async function callGeminiAI(promptText, timeoutMs = 45000) {
       const rawKeyStr = (root.aiConfig && root.aiConfig.apiKey) ? root.aiConfig.apiKey.trim() : "";
-      if (!rawKeyStr) return null;
-      const apiKeys = rawKeyStr.split(/[\s,;]+/).map(k => k.trim()).filter(Boolean);
+      const apiKeys = rawKeyStr ? rawKeyStr.split(/[\s,;]+/).map(k => k.trim()).filter(Boolean) : [];
+      const hasAlt = Boolean(root.aiConfig && root.aiConfig.altApiKey && root.aiConfig.altApiKey.trim());
+
+      if (apiKeys.length === 0 && hasAlt) {
+        return await callOpenAICompatibleAI(promptText, timeoutMs);
+      }
       if (apiKeys.length === 0) return null;
 
       const preferredModel = (root.aiConfig && root.aiConfig.model) ? root.aiConfig.model : "gemini-2.5-flash";
@@ -3946,11 +4038,11 @@ function formatarAlternativa(alt, idx = null) {
                 }
               } catch (_) {}
               if (res.status === 429) {
-                await new Promise(r => setTimeout(r, 1200));
+                await new Promise(r => setTimeout(r, 800));
                 break;
               }
               if ([500, 502, 503, 504].includes(res.status) && attempt === 0) {
-                await new Promise(r => setTimeout(r, 1200));
+                await new Promise(r => setTimeout(r, 1000));
                 continue;
               }
               break;
@@ -3958,7 +4050,7 @@ function formatarAlternativa(alt, idx = null) {
               if (timer) clearTimeout(timer);
               lastErrStatus = 504;
               if (attempt === 0) {
-                await new Promise(r => setTimeout(r, 1000));
+                await new Promise(r => setTimeout(r, 900));
                 continue;
               }
             }
@@ -3970,26 +4062,68 @@ function formatarAlternativa(alt, idx = null) {
       }
 
       if (!res || !res.ok) {
+        if (hasAlt) {
+          try {
+            return await callOpenAICompatibleAI(promptText, timeoutMs);
+          } catch (altErr) {
+            lastErrDetail = `${lastErrDetail || ("HTTP " + lastErrStatus)} | Reserva: ${altErr.message}`;
+          }
+        }
         const code = lastErrStatus || (res ? res.status : 0);
         if (code === 429) {
           const detailShort = lastErrDetail ? ` (${lastErrDetail.slice(0, 140)})` : "";
-          throw new Error(`Limite de cota da chave Gemini atingido (HTTP 429)${detailShort}. A chave atual esgotou o limite gratuito do Google AI Studio — troque a chave ou adicione mais de uma chave separada por vírgula em Painel Mestre → Motor IA.`);
+          throw new Error(`Limite de cota da chave Gemini atingido (HTTP 429)${detailShort}. A chave gratuita do Google AI Studio zerou a cota — cole outra chave (ou várias separadas por vírgula) ou ative a IA Reserva gratuita (Groq) em Painel Mestre → Motor IA.`);
         }
-        throw new Error(`Gemini API HTTP ${code}${lastErrDetail ? `: ${lastErrDetail.slice(0, 140)}` : ""}`);
+        throw new Error(`Gemini API HTTP ${code}${lastErrDetail ? `: ${lastErrDetail.slice(0, 160)}` : ""}`);
       }
       const data = await res.json();
       const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
-      if (!rawText) return null;
-      const cleaned = rawText.replace(/^\s*```(?:json)?\s*/i, "").replace(/\s*```\s*$/, "").trim();
-      try {
-        return JSON.parse(cleaned);
-      } catch (parseErr) {
-        const matchObj = cleaned.match(/\{[\s\S]*\}/);
-        if (matchObj) return JSON.parse(matchObj[0]);
-        const matchArr = cleaned.match(/\[[\s\S]*\]/);
-        if (matchArr) return JSON.parse(matchArr[0]);
-        throw parseErr;
+      return parseJsonFromAiText(rawText);
+    }
+
+    async function testConfiguredAiKeys() {
+      const results = [];
+      const rawKeyStr = (root.aiConfig && root.aiConfig.apiKey) ? root.aiConfig.apiKey.trim() : "";
+      const apiKeys = rawKeyStr ? rawKeyStr.split(/[\s,;]+/).map(k => k.trim()).filter(Boolean) : [];
+      const model = (root.aiConfig && root.aiConfig.model) ? root.aiConfig.model : "gemini-2.5-flash";
+
+      for (let i = 0; i < apiKeys.length; i++) {
+        const k = apiKeys[i];
+        const masked = k.length > 10 ? `${k.slice(0, 6)}...${k.slice(-4)}` : k;
+        try {
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(k)}`;
+          const r = await fetch(url, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ contents: [{ parts: [{ text: 'Responda {"ok":true}' }] }], generationConfig: { responseMimeType: "application/json" } })
+          });
+          if (r.ok) {
+            results.push(`✅ Chave Gemini #${i + 1} (${masked}): ATIVA (${model})`);
+          } else {
+            let msg = "";
+            try { const j = await r.json(); msg = j?.error?.message || ""; } catch (_) {}
+            if (r.status === 429) {
+              results.push(`❌ Chave Gemini #${i + 1} (${masked}): HTTP 429 (Cota esgotada — ${msg.slice(0, 80)})`);
+            } else {
+              results.push(`❌ Chave Gemini #${i + 1} (${masked}): HTTP ${r.status} (${msg.slice(0, 80)})`);
+            }
+          }
+        } catch (e) {
+          results.push(`❌ Chave Gemini #${i + 1} (${masked}): Falha de rede (${e.message})`);
+        }
       }
+
+      if (root.aiConfig && root.aiConfig.altApiKey && root.aiConfig.altApiKey.trim()) {
+        try {
+          const r = await callOpenAICompatibleAI('Responda exatamente {"ok":true}', 15000);
+          results.push(r ? `✅ IA Reserva (${root.aiConfig.altModel || "Groq"}): ATIVA` : `⚠️ IA Reserva sem resposta`);
+        } catch (e) {
+          results.push(`❌ IA Reserva: ${e.message}`);
+        }
+      }
+
+      if (results.length === 0) results.push("⚠️ Nenhuma chave configurada para testar.");
+      return results;
     }
 
     async function generateNextWeekWithAI(ws, nextWeekNum) {
@@ -4166,9 +4300,8 @@ Retorne APENAS um JSON válido no formato:
     }
   ]
 }`;
-      const apiKeyCheck = (root.aiConfig && root.aiConfig.apiKey) ? root.aiConfig.apiKey.trim() : "";
-      if (!apiKeyCheck) {
-        throw new Error("Chave da API Gemini não configurada. Configure a API Key no Painel Mestre para gerar questões por IA.");
+      if (!hasAnyAiConfigured()) {
+        throw new Error("Nenhuma chave de IA configurada. Configure a API Key Gemini ou IA Reserva (Groq) no Painel Mestre → Motor IA.");
       }
       const aiResult = await callGeminiAI(prompt, 40000);
       const rawList = Array.isArray(aiResult)
@@ -5828,6 +5961,10 @@ Retorne APENAS um JSON válido no formato:
         usuarioAtivo: null,
         usuarios: {},
         tabLabels: { ...DEFAULT_TAB_LABELS },
+        cursos: JSON.parse(JSON.stringify(DEFAULT_CURSOS_CATALOG)),
+        deletedCursosIds: [],
+        courseData: {},
+        motivacaoDiaria: { data: "", texto: "", fonte: "local" },
         assuntosCustom: {},
         leisPlanalto: JSON.parse(JSON.stringify(DEFAULT_LEIS_PLANALTO)),
         simuladosGlobais: [],
@@ -5837,12 +5974,18 @@ Retorne APENAS um JSON válido no formato:
         mensagensSuporte: [],
         comentariosQuestoes: {},
         comentariosSimulados: {},
+        aiConfig: { apiKey: "", model: "gemini-2.5-flash", altProviderUrl: "", altApiKey: "", altModel: "" },
         ultimaGravacao: new Date().toLocaleTimeString("pt-BR")
       };
     }
 
     function ensureMasterExists(data) {
       if (typeof ensureCoursesCatalog === 'function') ensureCoursesCatalog(data);
+      if (!Array.isArray(data.deletedCursosIds)) data.deletedCursosIds = [];
+      if (!data.courseData || typeof data.courseData !== "object") data.courseData = {};
+      if (!data.aiConfig || typeof data.aiConfig !== "object") {
+        data.aiConfig = { apiKey: "", model: "gemini-2.5-flash", altProviderUrl: "", altApiKey: "", altModel: "" };
+      }
       if (typeof data.revision !== "number") data.revision = 1;
       if (!data.tabLabels) data.tabLabels = { ...DEFAULT_TAB_LABELS };
       if (!data.assuntosCustom) data.assuntosCustom = {};
@@ -5997,6 +6140,9 @@ Retorne APENAS um JSON válido no formato:
           const chosen = remoteNewer ? { ...loc, ...rem } : { ...rem, ...loc };
           if (!chosen.apiKey) chosen.apiKey = rem.apiKey || loc.apiKey || "";
           if (!chosen.model) chosen.model = rem.model || loc.model || "gemini-2.5-flash";
+          if (!chosen.altProviderUrl) chosen.altProviderUrl = rem.altProviderUrl || loc.altProviderUrl || "";
+          if (!chosen.altApiKey) chosen.altApiKey = rem.altApiKey || loc.altApiKey || "";
+          if (!chosen.altModel) chosen.altModel = rem.altModel || loc.altModel || "";
           return chosen;
         })(),
         ultimaGravacao: new Date().toLocaleTimeString("pt-BR")
@@ -6087,30 +6233,55 @@ Retorne APENAS um JSON válido no formato:
       });
     }
 
+    function compactarCursosParaPersistencia(cursosArr, stripLargeBase64 = false) {
+      return (Array.isArray(cursosArr) ? cursosArr : []).map(c => {
+        if (!c || typeof c !== "object") return c;
+        const copy = { ...c };
+        if (copy.id === "curso_pmpe" && copy.mediaUrl === DEFAULT_PMPE_COURSE_GIF) {
+          copy.mediaUrl = "__DEFAULT_PMPE_GIF__";
+        }
+        if (stripLargeBase64 && typeof copy.mediaUrl === "string" && copy.mediaUrl.startsWith("data:") && copy.mediaUrl.length > 200000) {
+          copy.mediaUrl = "";
+        }
+        return copy;
+      });
+    }
+
     function saveRootToLocalStorage(data) {
+      const usuariosCompactos = {};
+      Object.keys(data.usuarios || {}).forEach(k => {
+        usuariosCompactos[k] = compactarUsuarioParaNuvem(data.usuarios[k]);
+      });
+      const makeLocalObj = (stripMedia) => ({
+        revision: data.revision || 1,
+        usuarioAtivo: data.usuarioAtivo || null,
+        usuarios: usuariosCompactos,
+        tabLabels: data.tabLabels,
+        cursos: compactarCursosParaPersistencia(data.cursos, stripMedia),
+        deletedCursosIds: data.deletedCursosIds || [],
+        courseData: data.courseData || {},
+        motivacaoDiaria: data.motivacaoDiaria || { data: "", texto: "", fonte: "local" },
+        assuntosCustom: data.assuntosCustom || {},
+        leisPlanalto: compactarLeisParaNuvem(data.leisPlanalto),
+        simuladosGlobais: data.simuladosGlobais || [],
+        exerciciosGlobais: data.exerciciosGlobais || [],
+        deletedSimuladosIds: data.deletedSimuladosIds || [],
+        deletedExerciciosIds: data.deletedExerciciosIds || [],
+        mensagensSuporte: data.mensagensSuporte || [],
+        comentariosQuestoes: data.comentariosQuestoes || {},
+        comentariosSimulados: data.comentariosSimulados || {},
+        aiConfig: data.aiConfig || { apiKey: "", model: "gemini-2.5-flash", altProviderUrl: "", altApiKey: "", altModel: "" },
+        ultimaGravacao: data.ultimaGravacao || new Date().toLocaleTimeString("pt-BR")
+      });
       try {
-        const usuariosCompactos = {};
-        Object.keys(data.usuarios || {}).forEach(k => {
-          usuariosCompactos[k] = compactarUsuarioParaNuvem(data.usuarios[k]);
-        });
-        const compactedLocal = {
-          revision: data.revision || 1,
-          usuarioAtivo: data.usuarioAtivo || null,
-          usuarios: usuariosCompactos,
-          tabLabels: data.tabLabels,
-          assuntosCustom: data.assuntosCustom || {},
-          leisPlanalto: compactarLeisParaNuvem(data.leisPlanalto),
-          simuladosGlobais: data.simuladosGlobais || [],
-          exerciciosGlobais: data.exerciciosGlobais || [],
-          mensagensSuporte: data.mensagensSuporte || [],
-          comentariosQuestoes: data.comentariosQuestoes || {},
-          comentariosSimulados: data.comentariosSimulados || {},
-          aiConfig: data.aiConfig || { apiKey: "", model: "gemini-2.5-flash" },
-          ultimaGravacao: data.ultimaGravacao || new Date().toLocaleTimeString("pt-BR")
-        };
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(compactedLocal));
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(makeLocalObj(false)));
       } catch (e) {
-        console.warn("Aviso: localStorage cheio, mantendo sincronização via Firebase:", e);
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(makeLocalObj(true)));
+          console.warn("Aviso: capa grande omitida do localStorage (salva na nuvem Firebase).");
+        } catch (e2) {
+          console.warn("Aviso: localStorage cheio, mantendo sincronização via Firebase:", e2);
+        }
       }
     }
 
@@ -6128,14 +6299,20 @@ Retorne APENAS um JSON válido no formato:
           revision: data.revision || 1,
           usuarios: usuariosCompactos,
           tabLabels: data.tabLabels,
+          cursos: compactarCursosParaPersistencia(data.cursos, false),
+          deletedCursosIds: data.deletedCursosIds || [],
+          courseData: data.courseData || {},
+          motivacaoDiaria: data.motivacaoDiaria || { data: "", texto: "", fonte: "local" },
           assuntosCustom: data.assuntosCustom || {},
           leisPlanalto: leisModificadas,
           simuladosGlobais: data.simuladosGlobais || [],
           exerciciosGlobais: data.exerciciosGlobais || [],
+          deletedSimuladosIds: data.deletedSimuladosIds || [],
+          deletedExerciciosIds: data.deletedExerciciosIds || [],
           mensagensSuporte: data.mensagensSuporte || [],
           comentariosQuestoes: data.comentariosQuestoes || {},
           comentariosSimulados: data.comentariosSimulados || {},
-          aiConfig: data.aiConfig || { apiKey: "", model: "gemini-2.5-flash" }
+          aiConfig: data.aiConfig || { apiKey: "", model: "gemini-2.5-flash", altProviderUrl: "", altApiKey: "", altModel: "" }
         },
         updated_at: new Date().toISOString()
       };
@@ -8356,9 +8533,8 @@ function renderFirstLoginGateView(ws, displayName) {
 
     async function gerarMais10QuestoesIATabela(ws, assuntoFoco) {
       if (!assuntoFoco || exGerandoAssunto) return;
-      const hasApiKey = Boolean(root.aiConfig && root.aiConfig.apiKey && root.aiConfig.apiKey.trim());
-      if (!hasApiKey) {
-        exGeracaoErro = "Configure a chave da API Gemini em Painel Mestre → Motor IA para gerar +10 questões com IA.";
+      if (!hasAnyAiConfigured()) {
+        exGeracaoErro = "Configure a chave da API Gemini ou IA Reserva (Groq) em Painel Mestre → Motor IA para gerar +10 questões com IA.";
         renderAll();
         return;
       }
@@ -8668,7 +8844,7 @@ function renderFirstLoginGateView(ws, displayName) {
               return `
                 <div class="history-card" style="margin-top:8px; border-color:${prog.corrigido ? "#10b981" : "#1e293b"};">
                   <div>
-                    <strong class="text-white">${t.isAI ? "🤖 " : (t.isCustom ? "⭐ " : "")}Tabela ${idx + 1} — ${t.titulo}</strong>
+                    <strong class="text-white">${t.isAI ? "🤖 " : (t.isCustom ? "⭐ " : "")}Tabela ${idx + 1} — ${String(t.titulo || "").replace(/^Tabela\s*\d+\s*[—–-]\s*/i, "")}</strong>
                     <div class="sub">${statusTxt} • Gabarito comentado alternativa por alternativa</div>
                   </div>
                   <button type="button" class="${prog.corrigido ? "success" : "warn"}" data-open-table="${t.id}">
@@ -9632,20 +9808,38 @@ function renderFirstLoginGateView(ws, displayName) {
         
         <div class="panel" style="border-color: #8b5cf6;">
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-            <strong>🤖 Motor de IA Anti-Repetição (Cronograma, Assuntos, Lei Seca e Questões)</strong>
-            <span class="ai-badge">${(root.aiConfig && root.aiConfig.apiKey) ? "API GEMINI CONECTADA" : "MODO IA LOCAL ATIVO"}</span>
+            <strong>🤖 Motor de IA Multi-Chave (Cronograma, Cursos, Edital, Questões e Redação)</strong>
+            <span class="ai-badge">${hasAnyAiConfigured() ? "IA CONECTADA" : "SEM CHAVE IA"}</span>
           </div>
-          <div class="sub">Informe opcionalmente uma chave da API do Google Gemini para gerar novas semanas de cronograma, resumos e questões inéditas automaticamente sempre que o aluno concluir uma semana. Sem chave, o sistema usa o banco completo anti-repetição do edital PMPE.</div>
+          <div class="sub">Cole 1 ou <strong>várias chaves da API Gemini separadas por vírgula</strong> (ex.: <code>AIza...1, AIza...2</code>) — se uma atingir HTTP 429, o motor pula automaticamente para a próxima chave e modelo.</div>
           <div class="field-row" style="margin-top:10px; align-items:center;">
-            <input type="password" id="aiApiKeyInput" name="gemini_api_token_qap" autocomplete="new-password" data-lpignore="true" value="${(root.aiConfig && root.aiConfig.apiKey) ? root.aiConfig.apiKey.replace(/"/g, "&quot;") : ""}" placeholder="Cole sua chave Gemini API (AIza... ou AQ...)" style="flex:1; min-width:240px;" />
+            <input type="password" id="aiApiKeyInput" name="gemini_api_token_qap" autocomplete="new-password" data-lpignore="true" value="${(root.aiConfig && root.aiConfig.apiKey) ? root.aiConfig.apiKey.replace(/"/g, "&quot;") : ""}" placeholder="Chave(s) Gemini API separadas por vírgula (AIza...)" style="flex:1; min-width:240px;" />
             <button type="button" id="btnToggleAiKeyVis">Ver</button>
             <select id="aiModelSelect">
               <option value="gemini-2.5-flash" ${(!root.aiConfig || !root.aiConfig.model || root.aiConfig.model === "gemini-2.5-flash") ? "selected" : ""}>gemini-2.5-flash (Recomendado)</option>
-              <option value="gemini-flash-latest" ${(root.aiConfig && root.aiConfig.model === "gemini-flash-latest") ? "selected" : ""}>gemini-flash-latest (Automático)</option>
+              <option value="gemini-2.5-flash-lite" ${(root.aiConfig && root.aiConfig.model === "gemini-2.5-flash-lite") ? "selected" : ""}>gemini-2.5-flash-lite (Mais cota)</option>
+              <option value="gemini-2.0-flash-lite" ${(root.aiConfig && root.aiConfig.model === "gemini-2.0-flash-lite") ? "selected" : ""}>gemini-2.0-flash-lite (Leve)</option>
               <option value="gemini-2.0-flash" ${(root.aiConfig && root.aiConfig.model === "gemini-2.0-flash") ? "selected" : ""}>gemini-2.0-flash (Alternativo)</option>
+              <option value="gemini-flash-latest" ${(root.aiConfig && root.aiConfig.model === "gemini-flash-latest") ? "selected" : ""}>gemini-flash-latest (Automático)</option>
             </select>
-            <button type="button" class="success" id="btnSaveAiConfig">Salvar Config IA</button>
           </div>
+          <div style="margin-top:10px; padding:10px 12px; background:#020617; border:1px solid #334155; border-radius:12px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:6px;">
+              <span style="font-size:0.8rem; font-weight:800; color:#6ee7b7;">⚡ IA Reserva Automática (Opcional — Groq Gratuito / OpenAI Compatível)</span>
+              <button type="button" id="btnFillGroqPreset" style="padding:4px 9px; font-size:0.74rem;">Preencher Endpoint Groq Grátis</button>
+            </div>
+            <div class="sub" style="margin-bottom:6px;">Se o Gemini der HTTP 429, o sistema usa automaticamente a IA Reserva (ex.: chave grátis em console.groq.com).</div>
+            <div class="field-row" style="margin-top:6px;">
+              <input type="text" id="aiAltUrlInput" value="${(root.aiConfig && root.aiConfig.altProviderUrl) ? root.aiConfig.altProviderUrl.replace(/"/g, "&quot;") : ""}" placeholder="URL Endpoint (ex.: https://api.groq.com/openai/v1/chat/completions)" style="flex:1; min-width:220px;" />
+              <input type="password" id="aiAltKeyInput" autocomplete="new-password" value="${(root.aiConfig && root.aiConfig.altApiKey) ? root.aiConfig.altApiKey.replace(/"/g, "&quot;") : ""}" placeholder="Chave API Reserva (gsk_... ou sk-...)" style="flex:1; min-width:200px;" />
+              <input type="text" id="aiAltModelInput" value="${(root.aiConfig && root.aiConfig.altModel) ? root.aiConfig.altModel.replace(/"/g, "&quot;") : ""}" placeholder="Modelo (ex.: llama-3.3-70b-versatile)" style="min-width:180px;" />
+            </div>
+          </div>
+          <div class="field-row" style="margin-top:10px;">
+            <button type="button" class="success" id="btnSaveAiConfig">💾 Salvar Config IA (Nuvem)</button>
+            <button type="button" class="primary" id="btnTestAiKeys">🔍 Testar Chave(s) Agora</button>
+          </div>
+          <div id="aiTestResultsBox" style="margin-top:8px;"></div>
           ${aiConfigFeedbackErr ? `<div class="msg-err">${aiConfigFeedbackErr}</div>` : ""}
           ${aiConfigFeedbackMsg ? `<div class="msg-ok">${aiConfigFeedbackMsg}</div>` : ""}
         </div>
@@ -9713,27 +9907,56 @@ function renderFirstLoginGateView(ws, displayName) {
         };
       }
 
+      const btnFillGroq = document.getElementById("btnFillGroqPreset");
+      if (btnFillGroq) {
+        btnFillGroq.onclick = () => {
+          document.getElementById("aiAltUrlInput").value = "https://api.groq.com/openai/v1/chat/completions";
+          document.getElementById("aiAltModelInput").value = "llama-3.3-70b-versatile";
+        };
+      }
+
       const btnSaveAi = document.getElementById("btnSaveAiConfig");
       if (btnSaveAi) {
         btnSaveAi.onclick = async () => {
           aiConfigFeedbackMsg = "";
           aiConfigFeedbackErr = "";
-          if (!root.aiConfig) root.aiConfig = { apiKey: "", model: "gemini-2.5-flash" };
+          if (!root.aiConfig) root.aiConfig = { apiKey: "", model: "gemini-2.5-flash", altProviderUrl: "", altApiKey: "", altModel: "" };
           const keyVal = document.getElementById("aiApiKeyInput").value.trim();
           const modelVal = document.getElementById("aiModelSelect").value;
+          const altUrlVal = (document.getElementById("aiAltUrlInput")?.value || "").trim();
+          const altKeyVal = (document.getElementById("aiAltKeyInput")?.value || "").trim();
+          const altModelVal = (document.getElementById("aiAltModelInput")?.value || "").trim();
           if (keyVal && keyVal.length < 20) {
-            aiConfigFeedbackErr = "Atenção: essa chave parece curta demais (pode ser sua senha de login preenchida pelo navegador). Cole a chave completa da API Gemini (começa com AIza... ou AQ...).";
+            aiConfigFeedbackErr = "Atenção: essa chave parece curta demais. Cole a chave completa da API Gemini (começa com AIza... ou AQ...).";
             renderAll();
             return;
           }
           root.aiConfig.apiKey = keyVal;
           root.aiConfig.model = modelVal;
-          aiConfigFeedbackMsg = keyVal
-            ? "✅ Chave API Gemini salva e sincronizada! A aba Redação IA já está liberada para todos os alunos."
-            : "Chave removida. Sistema voltou para o Modo IA Local.";
+          root.aiConfig.altProviderUrl = altUrlVal;
+          root.aiConfig.altApiKey = altKeyVal;
+          root.aiConfig.altModel = altModelVal;
+          const totalKeys = keyVal ? keyVal.split(/[\s,;]+/).filter(Boolean).length : 0;
+          aiConfigFeedbackMsg = (totalKeys > 0 || altKeyVal)
+            ? `✅ Configuração de IA salva! (${totalKeys} chave(s) Gemini${altKeyVal ? " + IA Reserva ativa" : ""})`
+            : "Chaves removidas.";
           persistAll("Configuração de IA salva");
           renderAll();
-          await syncNow(true);
+          if (CLOUD_CONFIG.enabled && CLOUD_CONFIG.url) {
+            await flushCloudPushQueue("Config IA salva na nuvem!", true);
+          }
+        };
+      }
+
+      const btnTestAi = document.getElementById("btnTestAiKeys");
+      if (btnTestAi) {
+        btnTestAi.onclick = async () => {
+          const box = document.getElementById("aiTestResultsBox");
+          if (box) box.innerHTML = `<div class="sub">⏳ Testando chave(s) nos servidores...</div>`;
+          btnTestAi.disabled = true;
+          const resList = await testConfiguredAiKeys();
+          btnTestAi.disabled = false;
+          if (box) box.innerHTML = resList.map(line => `<div class="sub" style="color:${line.startsWith("✅") ? "#6ee7b7" : "#fca5a5"}; font-weight:600;">${line}</div>`).join("");
         };
       }
 
@@ -10208,13 +10431,15 @@ function renderFirstLoginGateView(ws, displayName) {
       "Policiamento comunitário e a aproximação entre a Polícia Militar e a população local"
     ];
 
-    async function callGeminiRedacaoMultimodal({ tema, arquivoBase64, mimeType, textoManual }) {
-      const apiKey = (root.aiConfig && root.aiConfig.apiKey) ? root.aiConfig.apiKey.trim() : "";
-      if (!apiKey) {
-        throw new Error("Chave da API Gemini não configurada. Peça ao Mestre/Admin para configurar em Painel Mestre → Motor IA (Gemini API).");
+    async function callGeminiRedacaoMultimodal({ tema, arquivoBase64, mimeType, textoManual, cursoTitulo = "", bancaNome = "", regrasTexto = "" }) {
+      const rawKeyStr = (root.aiConfig && root.aiConfig.apiKey) ? root.aiConfig.apiKey.trim() : "";
+      const apiKeys = rawKeyStr ? rawKeyStr.split(/[\s,;]+/).map(k => k.trim()).filter(Boolean) : [];
+      const hasAlt = Boolean(root.aiConfig && root.aiConfig.altApiKey && root.aiConfig.altApiKey.trim());
+      if (apiKeys.length === 0 && !hasAlt) {
+        throw new Error("Chave da API Gemini não configurada. Peça ao Mestre/Admin para configurar em Painel Mestre → Motor IA.");
       }
       const preferredModel = (root.aiConfig && root.aiConfig.model) ? root.aiConfig.model : "gemini-2.5-flash";
-      const candidateModels = [...new Set([preferredModel, "gemini-2.5-flash", "gemini-flash-latest", "gemini-2.0-flash"])];
+      const candidateModels = [...new Set([preferredModel, "gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash-lite", "gemini-2.0-flash", "gemini-flash-latest"])];
 
       const promptInstrucoes = `Você é um corretor oficial especialista na banca Instituto AOCP para o concurso de Soldado da Polícia Militar de Pernambuco (PMPE).
 Regras oficiais da prova discursiva PMPE / Instituto AOCP:
@@ -10259,34 +10484,46 @@ Retorne APENAS um JSON válido com esta estrutura exata:
         });
       }
 
+      const finalPrompt = (cursoTitulo || bancaNome || regrasTexto)
+        ? promptInstrucoes.replace("Instituto AOCP para o concurso de Soldado da Polícia Militar de Pernambuco (PMPE)", `${bancaNome || "Banca Oficial"} para o concurso ${cursoTitulo || "atual"}`) + (regrasTexto ? `\nRegras adicionais do curso: ${regrasTexto}` : "")
+        : promptInstrucoes;
+      parts[0].text = finalPrompt;
+
       let res = null;
       let lastErrTxt = "";
-      for (const mName of candidateModels) {
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(mName)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-        res = await fetch(url, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{ parts }],
-            generationConfig: { responseMimeType: "application/json" }
-          })
-        });
-        if (res.ok) {
-          if (root.aiConfig) root.aiConfig.model = mName;
-          break;
+      for (const apiKey of apiKeys) {
+        for (const mName of candidateModels) {
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(mName)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+          res = await fetch(url, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              contents: [{ parts }],
+              generationConfig: { responseMimeType: "application/json" }
+            })
+          });
+          if (res.ok) {
+            if (root.aiConfig) root.aiConfig.model = mName;
+            break;
+          }
+          try { lastErrTxt = await res.text(); } catch (_) { lastErrTxt = ""; }
+          if (![404, 429, 500, 502, 503, 504].includes(res.status)) break;
         }
-        try { lastErrTxt = await res.text(); } catch (_) { lastErrTxt = ""; }
-        if (res.status !== 404) break;
+        if (res && res.ok) break;
+      }
+
+      if ((!res || !res.ok) && hasAlt && !arquivoBase64) {
+        return await callOpenAICompatibleAI(finalPrompt, 50000);
       }
 
       if (!res || !res.ok) {
-        throw new Error(`Erro na API Gemini (HTTP ${res ? res.status : 0}). Verifique a chave da API ou o tamanho do arquivo. ${lastErrTxt.slice(0, 160)}`);
+        throw new Error(`Erro na API Gemini (HTTP ${res ? res.status : 0}). Verifique/troque a chave da API em Painel Mestre → Motor IA. ${lastErrTxt.slice(0, 160)}`);
       }
 
       const data = await res.json();
       const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
       if (!rawText) throw new Error("A IA não retornou resposta. Tente enviar uma foto mais nítida ou um PDF menor.");
-      return JSON.parse(rawText);
+      return parseJsonFromAiText(rawText);
     }
 
     function renderRedacaoIAView(ws, displayName) {
@@ -13037,7 +13274,22 @@ Retorne APENAS um JSON válido neste formato:
         if (!cObj) return;
         if (cObj.status === "em_breve" && !isAdmin) return;
         activeCourseId = cObj.id;
-        secaoPrincipal = (isAdmin || ws.jornadaDesbloqueada) ? "CRONOGRAMA" : "CRONOGRAMA";
+        customCourseInlineEditor = null;
+        customCourseSaveMsg = "";
+        customCourseAiMsg = "";
+        customCourseAiErr = "";
+        if (cObj.id !== "curso_pmpe") {
+          const cd = ensureCourseDataObj(cObj.id, cObj);
+          const hasAnyContent = cd.cronograma.length || cd.assuntos.length || cd.leis.length || cd.questoes.length || cd.simulados.length;
+          if (isAdmin && !hasAnyContent) {
+            secaoPrincipal = "EDITAL_GESTAO";
+          } else {
+            const firstTab = (cd.tabs || []).find(t => t && t.enabled !== false && (!t.adminOnly || isAdmin));
+            secaoPrincipal = firstTab ? firstTab.id : "CRONOGRAMA";
+          }
+        } else {
+          secaoPrincipal = "CRONOGRAMA";
+        }
         renderAll();
       };
 
@@ -13085,153 +13337,252 @@ Retorne APENAS um JSON válido neste formato:
 
 
     // =========================================================================
-    // MOTOR DE CURSOS INDEPENDENTES + GERAÇÃO COMPLETA POR IA + EDIÇÃO ADMIN/MESTRE
+    // MOTOR DE CURSOS INDEPENDENTES + EDITAL/IA + EDITOR INTERATIVO ADMIN/MESTRE
     // =========================================================================
     let customCourseAiLoading = false;
     let customCourseAiMsg = "";
     let customCourseAiErr = "";
     let customCourseSaveMsg = "";
+    let customCourseDirty = false;
     let customCourseEditMode = false;
-    let customCourseSelectedSemana = 1;
     let customCourseUserAnswers = {};
+    let customCourseRedacaoTexto = "";
+    let customCourseRedacaoTema = "";
+    let customCourseRedacaoRes = null;
+    let customCourseRedacaoLoading = false;
+    let customCourseRedacaoErr = "";
+    let customCourseInlineEditor = null; // { type, index, subIndex, tabId }
 
-    function ensureCourseDataObj(courseId) {
+    function escapeHtmlAttr(v) {
+      return String(v ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    function escapeHtmlText(v) {
+      return String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    function getDefaultCustomCourseTabs() {
+      return [
+        { id: "EDITAL_GESTAO", label: "Edital & IA", icon: "sparkles", enabled: true, builtIn: true, adminOnly: true },
+        { id: "CRONOGRAMA", label: "Cronograma", icon: "calendar-days", enabled: true, builtIn: true },
+        { id: "ASSUNTOS_RESUMIDOS", label: "Assuntos", icon: "book-open", enabled: true, builtIn: true },
+        { id: "LEI_SECA", label: "Lei Seca", icon: "scale", enabled: true, builtIn: true },
+        { id: "QUESTOES_CRONOGRAMA", label: "Questões", icon: "list-checks", enabled: true, builtIn: true },
+        { id: "SIMULADOS", label: "Simulados", icon: "file-check-2", enabled: true, builtIn: true },
+        { id: "REDACAO_IA", label: "Redação IA", icon: "pen-tool", enabled: true, builtIn: true }
+      ];
+    }
+
+    function ensureCourseDataObj(courseId, courseObj = null) {
       if (!root.courseData || typeof root.courseData !== "object") root.courseData = {};
       if (!root.courseData[courseId]) {
         root.courseData[courseId] = {
           updatedAt: Date.now(),
+          editalTexto: "",
+          editalDisciplinas: [],
+          semanasAlvo: 4,
+          tabs: getDefaultCustomCourseTabs(),
+          customTabsData: {},
           cronograma: [],
           assuntos: [],
           leis: [],
           questoes: [],
-          simulados: []
+          simulados: [],
+          redacaoConfig: {
+            banca: (courseObj && courseObj.banca) ? courseObj.banca : "Banca Oficial",
+            regras: "Texto dissertativo-argumentativo em prosa (15 a 30 linhas), avaliando tema, coesão/coerência, gramática e argumentação.",
+            temas: []
+          }
         };
       }
       const cd = root.courseData[courseId];
+      if (typeof cd.editalTexto !== "string") cd.editalTexto = "";
+      if (!Array.isArray(cd.editalDisciplinas)) cd.editalDisciplinas = [];
+      if (!cd.semanasAlvo || isNaN(Number(cd.semanasAlvo))) cd.semanasAlvo = 4;
+      if (!Array.isArray(cd.tabs) || cd.tabs.length === 0) {
+        cd.tabs = getDefaultCustomCourseTabs();
+      } else if (!cd.tabs.some(t => t && t.id === "EDITAL_GESTAO")) {
+        cd.tabs.unshift({ id: "EDITAL_GESTAO", label: "Edital & IA", icon: "sparkles", enabled: true, builtIn: true, adminOnly: true });
+      }
+      if (!cd.customTabsData || typeof cd.customTabsData !== "object") cd.customTabsData = {};
       if (!Array.isArray(cd.cronograma)) cd.cronograma = [];
       if (!Array.isArray(cd.assuntos)) cd.assuntos = [];
       if (!Array.isArray(cd.leis)) cd.leis = [];
       if (!Array.isArray(cd.questoes)) cd.questoes = [];
       if (!Array.isArray(cd.simulados)) cd.simulados = [];
+      if (!cd.redacaoConfig || typeof cd.redacaoConfig !== "object") {
+        cd.redacaoConfig = {
+          banca: (courseObj && courseObj.banca) ? courseObj.banca : "Banca Oficial",
+          regras: "Texto dissertativo-argumentativo em prosa (15 a 30 linhas).",
+          temas: []
+        };
+      }
+      if (!Array.isArray(cd.redacaoConfig.temas)) cd.redacaoConfig.temas = [];
       return cd;
+    }
+
+    function markCustomCourseModified(courseId, msg = "") {
+      const cd = ensureCourseDataObj(courseId);
+      cd.updatedAt = Date.now();
+      customCourseDirty = true;
+      customCourseSaveMsg = msg ? `✏️ ${msg} — clique em "Salvar Alterações do Curso" para gravar!` : "";
     }
 
     async function saveCustomCourseChangesNow(courseObj) {
       if (!isCurrentAdmin()) return;
-      const cd = ensureCourseDataObj(courseObj.id);
+      const cd = ensureCourseDataObj(courseObj.id, courseObj);
       cd.updatedAt = Date.now();
+      const cIdx = (root.cursos || []).findIndex(c => c && c.id === courseObj.id);
+      if (cIdx !== -1) root.cursos[cIdx].updatedAt = cd.updatedAt;
+      customCourseDirty = false;
       persistAll(`Alterações do curso "${courseObj.titulo}" salvas`);
-      customCourseSaveMsg = `✅ Alterações do curso "${courseObj.titulo}" salvas com sucesso!`;
+      customCourseSaveMsg = `✅ Todas as alterações de "${courseObj.titulo}" foram salvas no dispositivo e enviadas para a nuvem!`;
       renderAll();
       if (CLOUD_CONFIG.enabled && CLOUD_CONFIG.url) {
         await flushCloudPushQueue(`Curso "${courseObj.titulo}" salvo na nuvem!`, true);
       }
     }
 
-    async function generateFullCustomCourseWithAI(courseObj, targetScope = "ALL") {
+    function buildEditalContextForAI(courseObj, cd) {
+      const discLines = (cd.editalDisciplinas || []).map(d => `- ${d.nome}: ${(d.assuntos || []).join(", ")}`).join("\n");
+      const rawEdital = (cd.editalTexto || "").trim();
+      return `
+CONCURSO / CURSO: "${courseObj.titulo}"
+CARGO / SUBTÍTULO: "${courseObj.subtitulo || "Preparatório Completo"}"
+BANCA ORGANIZADORA: "${courseObj.banca || "Banca Oficial"}"
+DATA DA PROVA: "${courseObj.dataProva || "A definir"}"
+DESCRIÇÃO: "${courseObj.descricao || ""}"
+SEMANAS SOLICITADAS NO CRONOGRAMA: ${cd.semanasAlvo || 4}
+${discLines ? "DISCIPLINAS E ASSUNTOS CADASTRADOS PELO ADMIN/MESTRE:\n" + discLines : ""}
+${rawEdital ? "TEXTO DO EDITAL / ASSUNTOS COLADOS PELO ADMIN/MESTRE:\n" + rawEdital.slice(0, 6000) : "OBS: Ainda não há edital colado; use o edital típico mais recente e realista para este concurso e banca."}`.trim();
+    }
+
+    async function generateFullCustomCourseWithAI(courseObj, targetScope = "ALL", extraFocus = "") {
       if (!isCurrentAdmin() || customCourseAiLoading) return;
-      const hasKey = Boolean(root.aiConfig && root.aiConfig.apiKey && root.aiConfig.apiKey.trim());
-      if (!hasKey) {
-        customCourseAiErr = "Configure a chave da API Gemini em Painel Mestre → Motor IA para gerar o conteúdo do curso.";
+      if (!hasAnyAiConfigured()) {
+        customCourseAiErr = "Configure a chave da API Gemini (ou IA Reserva Groq) em Painel Mestre → Motor IA para gerar conteúdo por IA.";
         renderAll();
         return;
       }
       customCourseAiLoading = true;
       customCourseAiErr = "";
-      customCourseAiMsg = `🤖 Gerando conteúdo inédito com IA para ${courseObj.titulo}...`;
+      customCourseAiMsg = `🤖 Gerando conteúdo inédito com IA (${targetScope === "ALL" ? "Todas as Abas" : targetScope}) para "${courseObj.titulo}"...`;
       renderAll();
 
       try {
-        const cd = ensureCourseDataObj(courseObj.id);
-        const prompt = `Você é um coordenador pedagógico especialista em concursos públicos no Brasil.
-Crie um pacote COMPLETO e INÉDITO de estudos exclusivo para o curso:
-- Nome do Concurso/Curso: "${courseObj.titulo}"
-- Subtítulo/Cargo: "${courseObj.subtitulo || "Preparatório Completo"}"
-- Banca Organizadora: "${courseObj.banca || "Banca Oficial"}"
-- Descrição/Foco: "${courseObj.descricao || ""}"
-- Escopo solicitado: "${targetScope}"
+        const cd = ensureCourseDataObj(courseObj.id, courseObj);
+        const ctxEdital = buildEditalContextForAI(courseObj, cd);
+        const semanasQtd = Math.max(1, Math.min(8, Number(cd.semanasAlvo) || 2));
 
-NÃO use conteúdo da PMPE se este curso não for PMPE! Tudo deve ser 100% voltado para "${courseObj.titulo}" e banca "${courseObj.banca}".
-Retorne APENAS um JSON válido com exatamente esta estrutura:
+        let prompt = "";
+        if (targetScope === "ALL") {
+          prompt = `Você é um coordenador pedagógico especialista em concursos públicos no Brasil.
+${ctxEdital}
+
+REGRA CRÍTICA: NÃO use conteúdo da PMPE se este curso não for PMPE! Gere tudo 100% voltado para "${courseObj.titulo}" e banca "${courseObj.banca}", usando prioritariamente as disciplinas e assuntos do edital acima.
+
+Retorne APENAS um JSON válido com esta estrutura:
 {
   "cronograma": [
     {
       "numero": 1,
-      "titulo": "Semana 1 — Base do Edital",
+      "titulo": "Semana 1 — ...",
       "dias": [
-        { "dia": "Segunda-Feira", "disciplina": "...", "assunto": "...", "topicos": ["Tópico 1", "Tópico 2", "Exercícios e Resumo"] },
-        { "dia": "Terça-Feira", "disciplina": "...", "assunto": "...", "topicos": ["Tópico 1", "Tópico 2"] },
-        { "dia": "Quarta-Feira", "disciplina": "...", "assunto": "...", "topicos": ["Tópico 1", "Tópico 2"] },
-        { "dia": "Quinta-Feira", "disciplina": "...", "assunto": "...", "topicos": ["Tópico 1", "Tópico 2"] },
-        { "dia": "Sexta-Feira", "disciplina": "...", "assunto": "...", "topicos": ["Tópico 1", "Tópico 2"] },
-        { "dia": "Sábado", "disciplina": "Revisão + Simulado", "assunto": "Revisão Semanal", "topicos": ["Revisão dos erros", "Bateria de questões"] }
+        { "dia": "Segunda-Feira", "disciplina": "...", "assunto": "...", "topicos": ["Teoria focada", "Resolução de questões", "Resumo no caderno"] },
+        { "dia": "Terça-Feira", "disciplina": "...", "assunto": "...", "topicos": ["..."] },
+        { "dia": "Quarta-Feira", "disciplina": "...", "assunto": "...", "topicos": ["..."] },
+        { "dia": "Quinta-Feira", "disciplina": "...", "assunto": "...", "topicos": ["..."] },
+        { "dia": "Sexta-Feira", "disciplina": "...", "assunto": "...", "topicos": ["..."] },
+        { "dia": "Sábado", "disciplina": "Revisão + Simulado", "assunto": "Revisão da Semana", "topicos": ["Revisão dos erros", "Bateria de questões"] }
       ]
     }
   ],
   "assuntos": [
-    {
-      "id": "ass_1",
-      "disciplina": "...",
-      "assunto": "...",
-      "resumo": "Resumo objetivo e completo focado na banca...",
-      "pontosChave": ["Ponto 1", "Ponto 2", "Ponto 3"],
-      "pegadinhas": ["Pegadinha típica da banca 1", "Pegadinha 2"]
-    }
+    { "disciplina": "...", "assunto": "...", "resumo": "Resumo completo e direto para a prova...", "pontosChave": ["Ponto 1", "Ponto 2", "Ponto 3"], "pegadinhas": ["Pegadinha típica 1", "Pegadinha 2"] }
   ],
   "leis": [
-    {
-      "id": "lei_1",
-      "titulo": "Nome da Lei Principal do Edital",
-      "sigla": "LEI",
-      "link": "https://www.planalto.gov.br/ccivil_03/constituicao/constituicao.htm",
-      "texto": "Art. 1º ... (principais artigos cobrados para este concurso)"
-    }
+    { "titulo": "Nome da Lei do Edital", "sigla": "SIGLA", "link": "https://www.planalto.gov.br", "texto": "Principais artigos literais cobrados..." }
   ],
   "questoes": [
-    {
-      "id": "q_1",
-      "disciplina": "...",
-      "assunto": "...",
-      "enunciado": "Enunciado inédito estilo ${courseObj.banca}...",
-      "alternativas": ["A) ...", "B) ...", "C) ...", "D) ..."],
-      "correta": 0,
-      "explicacoesAlternativas": ["A) Correta: ...", "B) Incorreta: ...", "C) Incorreta: ...", "D) Incorreta: ..."]
-    }
+    { "disciplina": "...", "assunto": "...", "enunciado": "Enunciado inédito estilo ${courseObj.banca}...", "alternativas": ["A) ...", "B) ...", "C) ...", "D) ..."], "correta": 0, "explicacoesAlternativas": ["A) Correta: ...", "B) Incorreta: ...", "C) Incorreta: ...", "D) Incorreta: ..."] }
   ],
   "simulado": {
-    "id": "sim_1",
-    "titulo": "Simulado Inédito 1 — ${courseObj.titulo}",
+    "titulo": "Simulado Inédito — ${courseObj.titulo}",
     "banca": "${courseObj.banca}",
     "questoes": [
-      {
-        "numero": 1,
-        "disciplina": "...",
-        "enunciado": "Questão de simulado...",
-        "alternativas": ["A) ...", "B) ...", "C) ...", "D) ..."],
-        "correta": 1,
-        "explicacoesAlternativas": ["A) Incorreta...", "B) Correta...", "C) Incorreta...", "D) Incorreta..."]
-      }
+      { "numero": 1, "disciplina": "...", "enunciado": "...", "alternativas": ["A) ...", "B) ...", "C) ...", "D) ..."], "correta": 1, "explicacoesAlternativas": ["A) Incorreta...", "B) Correta...", "C) Incorreta...", "D) Incorreta..."] }
     ]
-  }
+  },
+  "redacaoTemas": ["Tema provável de redação 1", "Tema provável de redação 2", "Tema provável de redação 3"]
 }
-Gere pelo menos 1 semana completa no cronograma (6 dias), 4 assuntos resumidos, 3 leis secas essenciais, 6 questões comentadas e 1 simulado com 6 questões comentadas.`;
+Gere ${Math.min(semanasQtd, 2)} semana(s) completas no cronograma (6 dias cada), 5 assuntos resumidos, 3 leis secas do edital, 6 questões comentadas, 1 simulado com 6 questões e 3 temas de redação.`;
+        } else if (targetScope === "CRONOGRAMA") {
+          prompt = `Você é um planejador especialista em concursos públicos.
+${ctxEdital}
+Crie ${Math.min(semanasQtd, 4)} semana(s) completas de cronograma (Segunda a Sábado, 6 dias cada) cobrindo progressivamente as disciplinas e assuntos do edital acima.
+Retorne APENAS um JSON válido:
+{ "cronograma": [ { "numero": 1, "titulo": "Semana 1 — ...", "dias": [ { "dia": "Segunda-Feira", "disciplina": "...", "assunto": "...", "topicos": ["...", "..."] } ] } ] }`;
+        } else if (targetScope === "ASSUNTOS_RESUMIDOS") {
+          prompt = `Você é um professor especialista no concurso "${courseObj.titulo}" (banca ${courseObj.banca}).
+${ctxEdital}
+${extraFocus ? `Foco específico solicitado pelo Admin: "${extraFocus}".` : ""}
+Crie 5 resumos detalhados, objetivos e diretos para prova sobre os assuntos prioritários deste concurso.
+Retorne APENAS um JSON válido:
+{ "assuntos": [ { "disciplina": "...", "assunto": "...", "resumo": "Texto didático completo...", "pontosChave": ["...", "..."], "pegadinhas": ["...", "..."] } ] }`;
+        } else if (targetScope === "LEI_SECA") {
+          prompt = `Você é um jurista especialista no concurso "${courseObj.titulo}" (banca ${courseObj.banca}).
+${ctxEdital}
+${extraFocus ? `Lei/tema específico solicitado: "${extraFocus}".` : ""}
+Liste 3 leis ou blocos de artigos mais cobrados neste concurso, com os principais artigos comentados/literais.
+Retorne APENAS um JSON válido:
+{ "leis": [ { "titulo": "...", "sigla": "...", "link": "https://www.planalto.gov.br", "texto": "Art. ..." } ] }`;
+        } else if (targetScope === "QUESTOES_CRONOGRAMA") {
+          prompt = `Você é elaborador oficial da banca ${courseObj.banca} para o concurso "${courseObj.titulo}".
+${ctxEdital}
+${extraFocus ? `Gere questões focadas especificamente em: "${extraFocus}".` : ""}
+Crie 10 questões INÉDITAS, gabaritadas e comentadas alternativa por alternativa (A, B, C, D), distribuindo o gabarito entre 0, 1, 2 e 3.
+Retorne APENAS um JSON válido:
+{ "questoes": [ { "disciplina": "...", "assunto": "...", "enunciado": "...", "alternativas": ["A) ...", "B) ...", "C) ...", "D) ..."], "correta": 0, "explicacoesAlternativas": ["A) Correta: ...", "B) Incorreta: ...", "C) Incorreta: ...", "D) Incorreta: ..."] } ] }`;
+        } else if (targetScope === "SIMULADOS") {
+          prompt = `Você é elaborador oficial da banca ${courseObj.banca} para o concurso "${courseObj.titulo}".
+${ctxEdital}
+Crie 1 simulado inédito com 10 questões abrangendo as disciplinas do edital, cada uma com 4 alternativas e gabarito comentado alternativa por alternativa.
+Retorne APENAS um JSON válido:
+{ "simulado": { "titulo": "Simulado Inédito — ${courseObj.titulo}", "banca": "${courseObj.banca}", "questoes": [ { "numero": 1, "disciplina": "...", "enunciado": "...", "alternativas": ["A) ...", "B) ...", "C) ...", "D) ..."], "correta": 0, "explicacoesAlternativas": ["A) ...", "B) ...", "C) ...", "D) ..."] } ] } }`;
+        } else if (targetScope === "REDACAO_IA") {
+          prompt = `Você é especialista em provas discursivas da banca ${courseObj.banca} para "${courseObj.titulo}".
+${ctxEdital}
+Crie 5 temas inéditos e prováveis de redação com foco neste concurso e um resumo das regras da banca.
+Retorne APENAS um JSON válido:
+{ "regras": "Regras típicas da discursiva desta banca...", "redacaoTemas": ["Tema 1", "Tema 2", "Tema 3", "Tema 4", "Tema 5"] }`;
+        }
 
         const aiData = await callGeminiAI(prompt, 55000);
         if (!aiData || typeof aiData !== "object") {
           throw new Error("A IA não retornou dados válidos. Tente novamente.");
         }
 
-        if (Array.isArray(aiData.cronograma) && aiData.cronograma.length > 0 && (targetScope === "ALL" || targetScope === "CRONOGRAMA")) {
+        const letterMap = { A: 0, B: 1, C: 2, D: 3, E: 4 };
+        const normCorr = (v, len) => {
+          if (typeof v === "string") {
+            const up = v.trim().toUpperCase();
+            v = (up in letterMap) ? letterMap[up] : (Number(up) || 0);
+          }
+          return Math.max(0, Math.min(Math.max(1, len) - 1, Number(v) || 0));
+        };
+
+        if (Array.isArray(aiData.cronograma) && aiData.cronograma.length > 0) {
           const baseNum = cd.cronograma.length;
           aiData.cronograma.forEach((sem, i) => {
             cd.cronograma.push({
+              id: `sem_${Date.now()}_${i}`,
               numero: baseNum + i + 1,
               titulo: sem.titulo || `Semana ${baseNum + i + 1}`,
               dias: Array.isArray(sem.dias) ? sem.dias : []
             });
           });
         }
-        if (Array.isArray(aiData.assuntos) && aiData.assuntos.length > 0 && (targetScope === "ALL" || targetScope === "ASSUNTOS_RESUMIDOS")) {
+        if (Array.isArray(aiData.assuntos) && aiData.assuntos.length > 0) {
           aiData.assuntos.forEach((a, i) => {
             cd.assuntos.push({
               id: `ass_${Date.now()}_${i}`,
@@ -13243,7 +13594,7 @@ Gere pelo menos 1 semana completa no cronograma (6 dias), 4 assuntos resumidos, 
             });
           });
         }
-        if (Array.isArray(aiData.leis) && aiData.leis.length > 0 && (targetScope === "ALL" || targetScope === "LEI_SECA")) {
+        if (Array.isArray(aiData.leis) && aiData.leis.length > 0) {
           aiData.leis.forEach((l, i) => {
             cd.leis.push({
               id: `lei_${Date.now()}_${i}`,
@@ -13254,42 +13605,52 @@ Gere pelo menos 1 semana completa no cronograma (6 dias), 4 assuntos resumidos, 
             });
           });
         }
-        if (Array.isArray(aiData.questoes) && aiData.questoes.length > 0 && (targetScope === "ALL" || targetScope === "QUESTOES_CRONOGRAMA")) {
+        if (Array.isArray(aiData.questoes) && aiData.questoes.length > 0) {
           aiData.questoes.forEach((q, i) => {
-            if (!q || !q.enunciado || !Array.isArray(q.alternativas)) return;
+            if (!q || !q.enunciado || !Array.isArray(q.alternativas) || q.alternativas.length < 2) return;
+            const alts = q.alternativas.map((a, idx) => formatarAlternativa(a, idx));
+            const corr = normCorr(q.correta, alts.length);
             cd.questoes.push({
               id: `q_${Date.now()}_${i}`,
               disciplina: q.disciplina || "Geral",
-              assunto: q.assunto || "Edital",
+              assunto: q.assunto || (extraFocus || "Edital"),
               enunciado: q.enunciado,
-              alternativas: q.alternativas.map((a, idx) => formatarAlternativa(a, idx)),
-              correta: Math.max(0, Math.min(q.alternativas.length - 1, Number(q.correta) || 0)),
-              explicacoesAlternativas: Array.isArray(q.explicacoesAlternativas) ? q.explicacoesAlternativas : []
+              alternativas: alts,
+              correta: corr,
+              explicacoesAlternativas: Array.isArray(q.explicacoesAlternativas) && q.explicacoesAlternativas.length === alts.length
+                ? q.explicacoesAlternativas.map((e, eIdx) => formatarAlternativa(e, eIdx))
+                : alts.map((a, aIdx) => aIdx === corr ? `${a} — Correta.` : `${a} — Incorreta.`)
             });
           });
         }
-        if (aiData.simulado && Array.isArray(aiData.simulado.questoes) && aiData.simulado.questoes.length > 0 && (targetScope === "ALL" || targetScope === "SIMULADOS")) {
+        if (aiData.simulado && Array.isArray(aiData.simulado.questoes) && aiData.simulado.questoes.length > 0) {
           cd.simulados.push({
             id: `sim_${Date.now()}`,
             titulo: aiData.simulado.titulo || `Simulado ${cd.simulados.length + 1} — ${courseObj.titulo}`,
             banca: aiData.simulado.banca || courseObj.banca,
-            questoes: aiData.simulado.questoes.map((q, idx) => ({
-              numero: idx + 1,
-              disciplina: q.disciplina || "Geral",
-              enunciado: q.enunciado || "",
-              alternativas: Array.isArray(q.alternativas) ? q.alternativas.map((a, aIdx) => formatarAlternativa(a, aIdx)) : [],
-              correta: Number(q.correta) || 0,
-              explicacoesAlternativas: Array.isArray(q.explicacoesAlternativas) ? q.explicacoesAlternativas : []
-            }))
+            questoes: aiData.simulado.questoes.map((q, idx) => {
+              const alts = Array.isArray(q.alternativas) ? q.alternativas.map((a, aIdx) => formatarAlternativa(a, aIdx)) : [];
+              const corr = normCorr(q.correta, alts.length);
+              return {
+                numero: idx + 1,
+                disciplina: q.disciplina || "Geral",
+                enunciado: q.enunciado || "",
+                alternativas: alts,
+                correta: corr,
+                explicacoesAlternativas: Array.isArray(q.explicacoesAlternativas) ? q.explicacoesAlternativas : []
+              };
+            })
+          });
+        }
+        if (aiData.regras) cd.redacaoConfig.regras = aiData.regras;
+        if (Array.isArray(aiData.redacaoTemas) && aiData.redacaoTemas.length > 0) {
+          aiData.redacaoTemas.forEach(t => {
+            if (t && !cd.redacaoConfig.temas.includes(t)) cd.redacaoConfig.temas.push(String(t));
           });
         }
 
-        cd.updatedAt = Date.now();
-        persistAll(`IA gerou conteúdo para ${courseObj.titulo}`);
-        customCourseAiMsg = `✅ Conteúdo inédito gerado pela IA para "${courseObj.titulo}"! Clique em "Salvar Alterações do Curso (Nuvem)" para garantir na nuvem.`;
-        if (CLOUD_CONFIG.enabled && CLOUD_CONFIG.url) {
-          flushCloudPushQueue(`Conteúdo IA de ${courseObj.titulo} salvo`, true);
-        }
+        markCustomCourseModified(courseObj.id, "Conteúdo gerado pela IA adicionado");
+        customCourseAiMsg = `✅ Conteúdo inédito gerado pela IA para "${courseObj.titulo}"! Revise se desejar e clique no botão verde "💾 Salvar Alterações do Curso" para gravar definitivamente.`;
       } catch (err) {
         customCourseAiErr = (err && err.message) ? err.message : "Erro ao gerar conteúdo com IA.";
         customCourseAiMsg = "";
@@ -13302,25 +13663,31 @@ Gere pelo menos 1 semana completa no cronograma (6 dias), 4 assuntos resumidos, 
     function renderCustomCourseModuleView(courseObj, moduleId, ws, displayName) {
       const mainContent = document.getElementById("mainContent");
       const isAdmin = isCurrentAdmin();
-      const cd = ensureCourseDataObj(courseObj.id);
+      const cd = ensureCourseDataObj(courseObj.id, courseObj);
+      if (!ws.customCoursesDoneDays || typeof ws.customCoursesDoneDays !== "object") ws.customCoursesDoneDays = {};
 
+      // Barra de Comando Exclusiva Admin / Mestre (com UM botão único de Salvar Alterações)
       const adminCommandBarHtml = isAdmin ? `
-        <div class="panel" style="border:2px solid #f59e0b; background:linear-gradient(135deg, rgba(120,53,15,0.22) 0%, #0f172a 70%);">
+        <div class="panel" style="border:2px solid ${customCourseDirty ? "#10e0a0" : "#f59e0b"}; background:linear-gradient(135deg, rgba(120,53,15,0.25) 0%, #0f172a 70%);">
           <div class="row-controls" style="margin-bottom:8px;">
             <div>
-              <div class="timer-kicker" style="margin-bottom:4px;">COMANDO DO CURSO • EXCLUSIVO MESTRE / ADMIN</div>
-              <strong class="text-white text-base">🎓 ${courseObj.titulo} <span class="save-badge">${courseObj.banca}</span></strong>
-              <div class="sub">Gere tudo novo pela IA ou modele/edite cada módulo abaixo. Depois clique em Salvar Alterações.</div>
+              <div class="timer-kicker" style="margin-bottom:4px;">PAINEL INTERATIVO DO CURSO • EXCLUSIVO MESTRE / ADMIN</div>
+              <strong class="text-white text-base">🎓 ${escapeHtmlText(courseObj.titulo)} <span class="save-badge">${escapeHtmlText(courseObj.banca || "Banca Oficial")}</span></strong>
+              <div class="sub">
+                ${customCourseDirty
+                  ? `<strong style="color:#fde047;">⚠️ Você tem modificações pendentes! Clique no botão verde ao lado para salvar tudo (Dispositivo + Nuvem).</strong>`
+                  : `Modele as abas, cole o edital/assuntos e peça à IA para gerar tudo novo. Ao finalizar, salve com o botão exclusivo de Admin/Mestre.`}
+              </div>
             </div>
-            <div style="display:flex; gap:8px; flex-wrap:wrap;">
-              <button type="button" class="primary" id="btnCustomCourseGenAll" ${customCourseAiLoading ? "disabled" : ""}>
-                ${customCourseAiLoading ? "⏳ Gerando com IA..." : "🤖 Gerar Tudo Novo com IA"}
-              </button>
+            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
               <button type="button" class="${customCourseEditMode ? "warn" : ""}" id="btnCustomCourseToggleEdit">
-                ${customCourseEditMode ? "✅ Concluir Edição" : "✏️ Modelar / Editar Módulo"}
+                ${customCourseEditMode ? "✅ Sair do Modo Edição" : "✏️ Modo Modelagem / Edição"}
               </button>
-              <button type="button" class="success" id="btnCustomCourseSaveCloud" style="font-weight:900;">
-                💾 Salvar Alterações do Curso (Nuvem)
+              <button type="button" class="primary" id="btnCustomCourseGenAll" ${customCourseAiLoading ? "disabled" : ""}>
+                ${customCourseAiLoading ? "⏳ IA Gerando..." : "🤖 Gerar Tudo Novo c/ IA"}
+              </button>
+              <button type="button" class="success" id="btnCustomCourseSaveCloud" style="font-weight:900; padding:10px 18px; ${customCourseDirty ? "box-shadow:0 0 20px rgba(16,224,160,0.55);" : ""}">
+                💾 Salvar Alterações do Curso ${customCourseDirty ? "●" : ""}
               </button>
             </div>
           </div>
@@ -13330,185 +13697,190 @@ Gere pelo menos 1 semana completa no cronograma (6 dias), 4 assuntos resumidos, 
         </div>
       ` : `
         <div class="panel" style="border-color:#38bdf8;">
-          <strong class="text-white text-lg">🎓 ${courseObj.titulo} <span class="save-badge">${courseObj.banca}</span></strong>
-          <div class="sub">${courseObj.subtitulo || ""} • Prova: ${courseObj.dataProva || "A definir"}</div>
+          <strong class="text-white text-lg">🎓 ${escapeHtmlText(courseObj.titulo)} <span class="save-badge">${escapeHtmlText(courseObj.banca || "Banca Oficial")}</span></strong>
+          <div class="sub">${escapeHtmlText(courseObj.subtitulo || "")} • Prova: ${escapeHtmlText(courseObj.dataProva || "A definir")}</div>
         </div>
       `;
 
       let moduleHtml = "";
 
-      if (moduleId === "CRONOGRAMA") {
+      // =====================================================================
+      // MÓDULO 0: EDITAL, ASSUNTOS & MODELAGEM DAS ABAS (ADMIN / MESTRE)
+      // =====================================================================
+      if (moduleId === "EDITAL_GESTAO" && isAdmin) {
+        const discCardsHtml = cd.editalDisciplinas.length === 0
+          ? `<div class="sub">Nenhuma disciplina cadastrada separadamente ainda. Você pode adicionar abaixo ou colar o edital completo na caixa de texto.</div>`
+          : cd.editalDisciplinas.map((d, idx) => `
+              <div class="user-item-card" style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap;">
+                <div style="flex:1; min-width:220px;">
+                  <strong class="text-white">📚 ${escapeHtmlText(d.nome)}</strong>
+                  <div class="sub" style="margin-top:4px;">${(d.assuntos || []).map(a => `<span class="course-tag" style="margin:2px; display:inline-block;">${escapeHtmlText(a)}</span>`).join("")}</div>
+                </div>
+                <div style="display:flex; gap:6px;">
+                  <button type="button" class="primary" data-ai-disc-q="${idx}" ${customCourseAiLoading ? "disabled" : ""} style="padding:6px 10px; font-size:0.76rem;">🤖 +10Q IA</button>
+                  <button type="button" class="danger" data-del-edital-disc="${idx}" style="padding:6px 10px; font-size:0.76rem;">🗑️ Excluir</button>
+                </div>
+              </div>
+            `).join("");
+
+        const tabsModelerHtml = cd.tabs.map((t, tIdx) => `
+          <div class="user-item-card" style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;">
+            <div style="display:flex; align-items:center; gap:8px; flex:1; min-width:220px;">
+              <span class="save-badge">#${tIdx + 1}</span>
+              <input type="text" class="tactical-input" data-rename-tab="${tIdx}" value="${escapeHtmlAttr(t.label)}" style="flex:1; min-width:140px; padding:6px 10px;" />
+              <span class="sub">${t.builtIn ? (t.adminOnly ? "Admin" : "Padrão") : "Personalizada"}</span>
+            </div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+              ${t.id !== "EDITAL_GESTAO" ? `
+                <label style="font-size:0.78rem; color:#cbd5e1; display:inline-flex; align-items:center; gap:4px; cursor:pointer;">
+                  <input type="checkbox" data-toggle-tab="${tIdx}" ${t.enabled !== false ? "checked" : ""} /> Ativa
+                </label>
+              ` : ""}
+              <button type="button" data-move-tab-up="${tIdx}" ${tIdx === 0 ? "disabled" : ""} style="padding:5px 9px;">↑</button>
+              <button type="button" data-move-tab-dn="${tIdx}" ${tIdx === cd.tabs.length - 1 ? "disabled" : ""} style="padding:5px 9px;">↓</button>
+              ${!t.builtIn ? `<button type="button" class="danger" data-del-custom-tab="${tIdx}" style="padding:5px 9px;">🗑️</button>` : ""}
+            </div>
+          </div>
+        `).join("");
+
+        moduleHtml = `
+          <div class="panel" style="border-color:#3b82f6;">
+            <div class="row-controls">
+              <div>
+                <strong class="text-white text-base">📋 1. Edital & Assuntos do Concurso (Base para a IA)</strong>
+                <div class="sub">Quando sair o edital (ou antes), cole aqui as matérias/tópicos ou cadastre disciplina por disciplina. A IA usa exatamente isso para montar todas as abas!</div>
+              </div>
+              <div style="display:flex; gap:8px; align-items:center;">
+                <label class="sub">Semanas no cronograma:</label>
+                <input type="number" id="inpCourseSemanasAlvo" min="1" max="12" value="${cd.semanasAlvo || 4}" style="width:74px; padding:6px 10px;" />
+              </div>
+            </div>
+
+            <textarea id="txtCourseEdital" class="tactical-input" style="min-height:130px; width:100%;" placeholder="Cole aqui o conteúdo programático do edital (Ex.: Língua Portuguesa: Interpretação, Crase, Concordância... Direito Penal: Crimes contra a Pessoa...)">${escapeHtmlText(cd.editalTexto || "")}</textarea>
+
+            <div style="margin-top:12px; padding:12px; background:#020617; border:1px solid #334155; border-radius:12px;">
+              <strong style="font-size:0.85rem; color:#fde68a;">➕ Adicionar Disciplina e Assuntos do Edital (Interativo)</strong>
+              <div class="field-row">
+                <input type="text" id="inpNewDiscNome" placeholder="Nome da Disciplina (ex.: Direito Administrativo)" style="flex:1; min-width:200px;" />
+                <input type="text" id="inpNewDiscAssuntos" placeholder="Assuntos separados por vírgula (ex.: Atos, Poderes, Licitações)" style="flex:2; min-width:260px;" />
+                <button type="button" class="primary" id="btnAddEditalDisc">➕ Adicionar Disciplina</button>
+              </div>
+              <div style="margin-top:10px;">${discCardsHtml}</div>
+            </div>
+
+            <div style="margin-top:14px; padding:14px; background:rgba(37,99,235,0.12); border:1px solid #3b82f6; border-radius:12px;">
+              <strong class="text-white" style="font-size:0.9rem;">🤖 2. Gerar Conteúdo Novo com IA para este Curso</strong>
+              <div class="sub" style="margin-bottom:10px;">Solicite a geração completa ou apenas da aba que desejar, 100% baseado no edital/assuntos acima:</div>
+              <div style="display:flex; flex-wrap:wrap; gap:8px;">
+                <button type="button" class="warn" data-gen-scope="ALL" ${customCourseAiLoading ? "disabled" : ""}>⚡ Gerar TUDO Novo (Todas as Abas)</button>
+                <button type="button" class="primary" data-gen-scope="CRONOGRAMA" ${customCourseAiLoading ? "disabled" : ""}>📅 Gerar Cronograma</button>
+                <button type="button" class="primary" data-gen-scope="ASSUNTOS_RESUMIDOS" ${customCourseAiLoading ? "disabled" : ""}>📘 Gerar Assuntos</button>
+                <button type="button" class="primary" data-gen-scope="LEI_SECA" ${customCourseAiLoading ? "disabled" : ""}>⚖️ Gerar Lei Seca</button>
+                <button type="button" class="primary" data-gen-scope="QUESTOES_CRONOGRAMA" ${customCourseAiLoading ? "disabled" : ""}>📝 Gerar +10 Questões</button>
+                <button type="button" class="primary" data-gen-scope="SIMULADOS" ${customCourseAiLoading ? "disabled" : ""}>🏆 Gerar Simulado</button>
+                <button type="button" class="primary" data-gen-scope="REDACAO_IA" ${customCourseAiLoading ? "disabled" : ""}>✍️ Gerar Temas Redação</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel" style="border-color:#f59e0b;">
+            <strong class="text-white text-base">🧩 3. Modelar Módulos Operacionais (Abas Exclusivas deste Curso)</strong>
+            <div class="sub">Renomeie, reordene, ative/oculte abas ou crie novas abas personalizadas só para este curso (sem afetar a PMPE).</div>
+            <div class="field-row" style="margin-top:10px; padding:10px; background:#020617; border:1px solid #334155; border-radius:12px;">
+              <input type="text" id="inpNewCustomTabName" placeholder="Nome da nova aba (ex.: TAF / Treino, Videoaulas, Jurisprudência)" style="flex:1; min-width:220px;" />
+              <select id="selNewCustomTabIcon">
+                <option value="folder-kanban">📁 Módulo</option>
+                <option value="video">🎬 Videoaulas</option>
+                <option value="dumbbell">💪 TAF / Físico</option>
+                <option value="brain">🧠 Mapas / Revisão</option>
+                <option value="file-text">📄 Materiais / PDF</option>
+                <option value="star">⭐ Extras</option>
+              </select>
+              <button type="button" class="success" id="btnAddCustomTab">➕ Criar Nova Aba</button>
+            </div>
+            <div style="margin-top:10px;">${tabsModelerHtml}</div>
+          </div>
+        `;
+      }
+
+      // =====================================================================
+      // MÓDULO 1: CRONOGRAMA INTERATIVO DO CURSO
+      // =====================================================================
+      else if (moduleId === "CRONOGRAMA") {
+        const showEditor = isAdmin && (customCourseEditMode || cd.cronograma.length === 0);
         moduleHtml = `
           <div class="panel">
             <div class="row-controls">
               <div>
-                <strong class="text-white text-base">📅 Cronograma Exclusivo — ${courseObj.titulo}</strong>
-                <div class="sub">${cd.cronograma.length} semana(s) cadastrada(s) para este curso.</div>
+                <strong class="text-white text-base">📅 Cronograma Exclusivo — ${escapeHtmlText(courseObj.titulo)}</strong>
+                <div class="sub">${cd.cronograma.length} semana(s) exclusiva(s) deste curso.</div>
               </div>
-              ${isAdmin ? `<button type="button" class="primary" id="btnAddCustomSemana">➕ Nova Semana</button>` : ""}
+              ${isAdmin ? `
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                  <button type="button" class="primary" data-gen-scope="CRONOGRAMA" ${customCourseAiLoading ? "disabled" : ""}>🤖 Gerar Semana c/ IA</button>
+                  <button type="button" class="warn" id="btnOpenAddSemForm">➕ Adicionar Semana Manual</button>
+                </div>
+              ` : ""}
             </div>
+
+            ${showEditor && customCourseInlineEditor?.type === "NEW_SEMANA" ? `
+              <div class="study-section-box" style="border-color:#10e0a0;">
+                <h4>➕ Nova Semana no Cronograma</h4>
+                <div class="field-row">
+                  <input type="text" id="inpSemTitulo" placeholder="Ex.: Semana ${cd.cronograma.length + 1} — Base do Edital" value="Semana ${cd.cronograma.length + 1} — Plano Tático" style="flex:1; min-width:240px;" />
+                  <button type="button" class="success" id="btnConfirmAddSem">Adicionar</button>
+                  <button type="button" id="btnCancelInlineEd">Cancelar</button>
+                </div>
+              </div>
+            ` : ""}
+
             ${cd.cronograma.length === 0
-              ? `<div class="sub" style="margin-top:10px;">Nenhuma semana cadastrada ainda para este curso. ${isAdmin ? "Clique em <strong>🤖 Gerar Tudo Novo com IA</strong> ou em <strong>➕ Nova Semana</strong> acima!" : "Aguarde o administrador gerar o cronograma deste curso."}</div>`
+              ? `<div class="sub" style="margin-top:10px;">Nenhuma semana cadastrada ainda para este curso. ${isAdmin ? "Vá na aba <strong>Edital & IA</strong> ou clique em <strong>🤖 Gerar Semana c/ IA</strong> acima!" : "Aguarde o administrador montar o cronograma deste curso."}</div>`
               : cd.cronograma.map((sem, sIdx) => `
                 <div class="study-section-box" style="border-color:#f59e0b;">
-                  <div class="row-controls" style="margin-bottom:6px;">
-                    <strong class="text-white">Semana ${sem.numero} — ${sem.titulo}</strong>
-                    ${isAdmin && customCourseEditMode ? `
-                      <div style="display:flex; gap:6px;">
-                        <button type="button" class="primary" data-add-dia-sem="${sIdx}">➕ Dia</button>
-                        <button type="button" class="danger" data-del-sem="${sIdx}">🗑️ Excluir Semana</button>
-                      </div>
-                    ` : ""}
-                  </div>
-                  ${(sem.dias || []).map((d, dIdx) => `
-                    <div class="day-block">
-                      <div class="row-controls" style="margin-bottom:4px;">
-                        <h4>${d.dia} • ${d.disciplina} — ${d.assunto}</h4>
-                        ${isAdmin && customCourseEditMode ? `<button type="button" class="danger" data-del-dia="${sIdx}:${dIdx}" style="padding:4px 8px; font-size:0.74rem;">✕</button>` : ""}
-                      </div>
-                      <ul>${(d.topicos || []).map(t => `<li>${t}</li>`).join("")}</ul>
-                    </div>
-                  `).join("")}
-                </div>
-              `).join("")}
-          </div>
-        `;
-      } else if (moduleId === "ASSUNTOS_RESUMIDOS") {
-        moduleHtml = `
-          <div class="panel">
-            <div class="row-controls">
-              <div>
-                <strong class="text-white text-base">📘 Assuntos Resumidos — ${courseObj.titulo}</strong>
-                <div class="sub">${cd.assuntos.length} assunto(s) exclusivo(s) deste curso.</div>
-              </div>
-              ${isAdmin ? `<button type="button" class="primary" id="btnAddCustomAssunto">➕ Novo Assunto</button>` : ""}
-            </div>
-            ${cd.assuntos.length === 0
-              ? `<div class="sub" style="margin-top:10px;">Nenhum assunto cadastrado ainda para este curso. ${isAdmin ? "Use <strong>🤖 Gerar Tudo Novo com IA</strong> ou <strong>➕ Novo Assunto</strong>." : ""}</div>`
-              : cd.assuntos.map((a, idx) => `
-                <div class="study-section-box">
-                  <div class="row-controls" style="margin-bottom:6px;">
-                    <h4>${a.disciplina} • ${a.assunto}</h4>
-                    ${isAdmin && customCourseEditMode ? `<button type="button" class="danger" data-del-assunto="${idx}">🗑️ Excluir</button>` : ""}
-                  </div>
-                  <div class="law-text">${a.resumo || ""}</div>
-                  ${(a.pontosChave || []).length ? `<div class="sub" style="margin-top:8px; color:#6ee7b7;"><strong>Pontos-chave:</strong> ${a.pontosChave.join(" • ")}</div>` : ""}
-                  ${(a.pegadinhas || []).length ? `<div class="sub" style="margin-top:4px; color:#fde68a;"><strong>Pegadinhas da Banca:</strong> ${a.pegadinhas.join(" • ")}</div>` : ""}
-                </div>
-              `).join("")}
-          </div>
-        `;
-      } else if (moduleId === "LEI_SECA") {
-        moduleHtml = `
-          <div class="panel">
-            <div class="row-controls">
-              <div>
-                <strong class="text-white text-base">⚖️ Leitura da Lei Seca — ${courseObj.titulo}</strong>
-                <div class="sub">${cd.leis.length} lei(s) cadastrada(s) para este curso.</div>
-              </div>
-              ${isAdmin ? `<button type="button" class="primary" id="btnAddCustomLei">➕ Nova Lei</button>` : ""}
-            </div>
-            ${cd.leis.length === 0
-              ? `<div class="sub" style="margin-top:10px;">Nenhuma lei cadastrada ainda para este curso. ${isAdmin ? "Use <strong>🤖 Gerar Tudo Novo com IA</strong> ou <strong>➕ Nova Lei</strong>." : ""}</div>`
-              : cd.leis.map((l, idx) => `
-                <div class="law-box">
-                  <div class="row-controls" style="margin-bottom:6px;">
-                    <strong class="text-white">${l.titulo} <span class="save-badge">${l.sigla || "LEI"}</span></strong>
-                    ${isAdmin && customCourseEditMode ? `<button type="button" class="danger" data-del-lei="${idx}">🗑️ Excluir</button>` : ""}
-                  </div>
-                  ${l.link ? `<a class="planalto-link" href="${l.link}" target="_blank" rel="noopener">Abrir texto oficial ↗</a>` : ""}
-                  <div class="law-text">${l.texto || ""}</div>
-                </div>
-              `).join("")}
-          </div>
-        `;
-      } else if (moduleId === "QUESTOES_CRONOGRAMA") {
-        moduleHtml = `
-          <div class="panel">
-            <div class="row-controls">
-              <div>
-                <strong class="text-white text-base">📝 Questões do Cronograma — ${courseObj.titulo}</strong>
-                <div class="sub">${cd.questoes.length} questão(ões) comentada(s) exclusiva(s) deste curso.</div>
-              </div>
-              ${isAdmin ? `<button type="button" class="primary" id="btnAddCustomQuestao">➕ Nova Questão</button>` : ""}
-            </div>
-            ${cd.questoes.length === 0
-              ? `<div class="sub" style="margin-top:10px;">Nenhuma questão cadastrada ainda para este curso. ${isAdmin ? "Clique em <strong>🤖 Gerar Tudo Novo com IA</strong> acima!" : ""}</div>`
-              : cd.questoes.map((q, idx) => {
-                const ansKey = `${courseObj.id}_q_${q.id || idx}`;
-                const chosen = customCourseUserAnswers[ansKey];
-                const answered = chosen !== undefined;
-                return `
-                  <div class="study-section-box">
-                    <div class="row-controls" style="margin-bottom:6px;">
-                      <span class="q-meta" style="margin:0;">Questão ${idx + 1} • ${q.disciplina} (${q.assunto})</span>
-                      ${isAdmin && customCourseEditMode ? `<button type="button" class="danger" data-del-q="${idx}">🗑️ Excluir</button>` : ""}
-                    </div>
-                    <div class="q-enunciado">${q.enunciado}</div>
-                    <div class="alt-list">
-                      ${(q.alternativas || []).map((alt, aIdx) => {
-                        let cls = "alt-btn";
-                        if (answered) {
-                          if (aIdx === q.correta) cls += " correct-ans";
-                          else if (aIdx === chosen) cls += " wrong-ans";
-                        }
-                        return `<button type="button" class="${cls}" data-cq-ans="${ansKey}:${aIdx}">${alt}</button>`;
-                      }).join("")}
-                    </div>
-                    ${answered ? `
-                      <div class="explanation-box">
-                        <h3>Gabarito Comentado</h3>
-                        ${(q.explicacoesAlternativas || []).map((e, eIdx) => `
-                          <div class="alt-exp-item ${eIdx === q.correta ? "is-right" : "is-wrong"}">${e}</div>
-                        `).join("")}
-                      </div>
-                    ` : ""}
-                  </div>
-                `;
-              }).join("")}
-          </div>
-        `;
-      } else if (moduleId === "SIMULADOS") {
-        moduleHtml = `
-          <div class="panel">
-            <div class="row-controls">
-              <div>
-                <strong class="text-white text-base">🏆 Simulados — ${courseObj.titulo} (${courseObj.banca})</strong>
-                <div class="sub">${cd.simulados.length} simulado(s) exclusivo(s) deste curso.</div>
-              </div>
-              ${isAdmin ? `<button type="button" class="primary" id="btnGenCustomSimIA" ${customCourseAiLoading ? "disabled" : ""}>🤖 Gerar Novo Simulado IA</button>` : ""}
-            </div>
-            ${cd.simulados.length === 0
-              ? `<div class="sub" style="margin-top:10px;">Nenhum simulado cadastrado ainda para este curso. ${isAdmin ? "Clique em <strong>🤖 Gerar Tudo Novo com IA</strong> ou <strong>🤖 Gerar Novo Simulado IA</strong>." : ""}</div>`
-              : cd.simulados.map((sim, sIdx) => `
-                <div class="study-section-box" style="border-color:#3b82f6;">
                   <div class="row-controls" style="margin-bottom:8px;">
-                    <strong class="text-white">🏆 ${sim.titulo} (${(sim.questoes || []).length} questões • ${sim.banca || courseObj.banca})</strong>
-                    ${isAdmin && customCourseEditMode ? `<button type="button" class="danger" data-del-sim="${sIdx}">🗑️ Excluir Simulado</button>` : ""}
+                    <strong class="text-white">Semana ${sem.numero} — ${escapeHtmlText(sem.titulo)}</strong>
+                    ${isAdmin && customCourseEditMode ? `
+                      <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                        <button type="button" class="primary" data-open-add-dia="${sIdx}" style="padding:5px 10px; font-size:0.78rem;">➕ Adicionar Dia</button>
+                        <button type="button" class="danger" data-del-sem="${sIdx}" style="padding:5px 10px; font-size:0.78rem;">🗑️ Excluir Semana</button>
+                      </div>
+                    ` : ""}
                   </div>
-                  ${(sim.questoes || []).map((q, qIdx) => {
-                    const ansKey = `${courseObj.id}_sim_${sim.id}_${qIdx}`;
-                    const chosen = customCourseUserAnswers[ansKey];
-                    const answered = chosen !== undefined;
+
+                  ${isAdmin && customCourseInlineEditor?.type === "NEW_DIA" && customCourseInlineEditor.index === sIdx ? `
+                    <div class="day-block" style="border-left-color:#10e0a0;">
+                      <h4>➕ Novo Dia na Semana ${sem.numero}</h4>
+                      <div class="field-row">
+                        <select id="inpDiaNome">
+                          ${["Segunda-Feira","Terça-Feira","Quarta-Feira","Quinta-Feira","Sexta-Feira","Sábado","Domingo"].map(dn => `<option value="${dn}">${dn}</option>`).join("")}
+                        </select>
+                        <input type="text" id="inpDiaDisc" placeholder="Disciplina" style="flex:1; min-width:160px;" />
+                        <input type="text" id="inpDiaAss" placeholder="Assunto Foco" style="flex:1; min-width:180px;" />
+                      </div>
+                      <div class="field-row">
+                        <input type="text" id="inpDiaTops" placeholder="Tópicos separados por ponto e vírgula (ex.: Teoria; 20 Questões; Resumo)" style="flex:1; min-width:260px;" />
+                        <button type="button" class="success" id="btnConfirmAddDia">Salvar Dia</button>
+                        <button type="button" id="btnCancelInlineEd">Cancelar</button>
+                      </div>
+                    </div>
+                  ` : ""}
+
+                  ${(sem.dias || []).map((d, dIdx) => {
+                    const dayKey = `${courseObj.id}_s${sIdx}_d${dIdx}`;
+                    const done = Boolean(ws.customCoursesDoneDays[dayKey]);
                     return `
-                      <div class="day-block" style="margin-top:8px;">
-                        <div class="q-meta">Q${qIdx + 1} • ${q.disciplina || "Geral"}</div>
-                        <div class="q-enunciado">${q.enunciado}</div>
-                        <div class="alt-list">
-                          ${(q.alternativas || []).map((alt, aIdx) => {
-                            let cls = "alt-btn";
-                            if (answered) {
-                              if (aIdx === q.correta) cls += " correct-ans";
-                              else if (aIdx === chosen) cls += " wrong-ans";
-                            }
-                            return `<button type="button" class="${cls}" data-cq-ans="${ansKey}:${aIdx}">${alt}</button>`;
-                          }).join("")}
-                        </div>
-                        ${answered && (q.explicacoesAlternativas || []).length ? `
-                          <div class="explanation-box">
-                            ${q.explicacoesAlternativas.map((e, eIdx) => `<div class="alt-exp-item ${eIdx === q.correta ? "is-right" : "is-wrong"}">${e}</div>`).join("")}
+                      <div class="day-block ${done ? "status-feito" : ""}">
+                        <div class="row-controls" style="margin-bottom:4px;">
+                          <h4>${escapeHtmlText(d.dia)} • ${escapeHtmlText(d.disciplina)} — ${escapeHtmlText(d.assunto)}</h4>
+                          <div style="display:flex; gap:6px; align-items:center;">
+                            <button type="button" class="${done ? "success" : ""}" data-toggle-done-day="${dayKey}" style="padding:4px 10px; font-size:0.76rem;">
+                              ${done ? "✅ Concluído" : "Marcar Feito"}
+                            </button>
+                            ${isAdmin && customCourseEditMode ? `<button type="button" class="danger" data-del-dia="${sIdx}:${dIdx}" style="padding:4px 8px; font-size:0.74rem;">✕</button>` : ""}
                           </div>
-                        ` : ""}
+                        </div>
+                        <ul>${(d.topicos || []).map(t => `<li>${escapeHtmlText(t)}</li>`).join("")}</ul>
                       </div>
                     `;
                   }).join("")}
@@ -13518,53 +13890,591 @@ Gere pelo menos 1 semana completa no cronograma (6 dias), 4 assuntos resumidos, 
         `;
       }
 
+      // =====================================================================
+      // MÓDULO 2: ASSUNTOS RESUMIDOS INTERATIVOS
+      // =====================================================================
+      else if (moduleId === "ASSUNTOS_RESUMIDOS") {
+        const editingIdx = (customCourseInlineEditor?.type === "EDIT_ASSUNTO") ? customCourseInlineEditor.index : -1;
+        const editObj = editingIdx >= 0 ? cd.assuntos[editingIdx] : null;
+        moduleHtml = `
+          <div class="panel">
+            <div class="row-controls">
+              <div>
+                <strong class="text-white text-base">📘 Assuntos Resumidos — ${escapeHtmlText(courseObj.titulo)}</strong>
+                <div class="sub">${cd.assuntos.length} resumo(s) exclusivo(s) deste curso.</div>
+              </div>
+              ${isAdmin ? `
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                  <button type="button" class="primary" data-gen-scope="ASSUNTOS_RESUMIDOS" ${customCourseAiLoading ? "disabled" : ""}>🤖 Gerar Assuntos c/ IA</button>
+                  <button type="button" class="warn" id="btnOpenAddAssuntoForm">➕ Novo Assunto Manual</button>
+                </div>
+              ` : ""}
+            </div>
+
+            ${isAdmin && (customCourseInlineEditor?.type === "NEW_ASSUNTO" || customCourseInlineEditor?.type === "EDIT_ASSUNTO") ? `
+              <div class="study-section-box" style="border-color:#10e0a0;">
+                <h4>${editObj ? "✏️ Editar Assunto" : "➕ Novo Assunto Resumido"}</h4>
+                <div class="field-row">
+                  <input type="text" id="inpAssDisc" placeholder="Disciplina" value="${escapeHtmlAttr(editObj?.disciplina || "")}" style="flex:1; min-width:180px;" />
+                  <input type="text" id="inpAssNome" placeholder="Nome do Assunto" value="${escapeHtmlAttr(editObj?.assunto || "")}" style="flex:1; min-width:200px;" />
+                </div>
+                <textarea id="inpAssResumo" style="margin-top:8px;" placeholder="Resumo completo e direto para revisão...">${escapeHtmlText(editObj?.resumo || "")}</textarea>
+                <div class="field-row">
+                  <input type="text" id="inpAssPontos" placeholder="Pontos-chave separados por ;" value="${escapeHtmlAttr((editObj?.pontosChave || []).join("; "))}" style="flex:1; min-width:220px;" />
+                  <input type="text" id="inpAssPegs" placeholder="Pegadinhas da banca separadas por ;" value="${escapeHtmlAttr((editObj?.pegadinhas || []).join("; "))}" style="flex:1; min-width:220px;" />
+                </div>
+                <div class="field-row">
+                  <button type="button" class="success" id="btnConfirmAssunto">${editObj ? "Atualizar Assunto" : "Adicionar Assunto"}</button>
+                  <button type="button" id="btnCancelInlineEd">Cancelar</button>
+                </div>
+              </div>
+            ` : ""}
+
+            ${cd.assuntos.length === 0
+              ? `<div class="sub" style="margin-top:10px;">Nenhum assunto cadastrado ainda para este curso.</div>`
+              : cd.assuntos.map((a, idx) => `
+                <div class="study-section-box">
+                  <div class="row-controls" style="margin-bottom:6px;">
+                    <h4>${escapeHtmlText(a.disciplina)} • ${escapeHtmlText(a.assunto)}</h4>
+                    ${isAdmin && customCourseEditMode ? `
+                      <div style="display:flex; gap:6px;">
+                        <button type="button" class="warn" data-edit-assunto="${idx}" style="padding:4px 9px; font-size:0.76rem;">✏️ Editar</button>
+                        <button type="button" class="danger" data-del-assunto="${idx}" style="padding:4px 9px; font-size:0.76rem;">🗑️ Excluir</button>
+                      </div>
+                    ` : ""}
+                  </div>
+                  <div class="law-text">${escapeHtmlText(a.resumo || "")}</div>
+                  ${(a.pontosChave || []).length ? `<div class="sub" style="margin-top:8px; color:#6ee7b7;"><strong>Pontos-chave:</strong> ${a.pontosChave.map(escapeHtmlText).join(" • ")}</div>` : ""}
+                  ${(a.pegadinhas || []).length ? `<div class="sub" style="margin-top:4px; color:#fde68a;"><strong>Pegadinhas da Banca:</strong> ${a.pegadinhas.map(escapeHtmlText).join(" • ")}</div>` : ""}
+                </div>
+              `).join("")}
+          </div>
+        `;
+      }
+
+      // =====================================================================
+      // MÓDULO 3: LEI SECA INTERATIVA
+      // =====================================================================
+      else if (moduleId === "LEI_SECA") {
+        const editingIdx = (customCourseInlineEditor?.type === "EDIT_LEI") ? customCourseInlineEditor.index : -1;
+        const editObj = editingIdx >= 0 ? cd.leis[editingIdx] : null;
+        moduleHtml = `
+          <div class="panel">
+            <div class="row-controls">
+              <div>
+                <strong class="text-white text-base">⚖️ Leitura da Lei Seca — ${escapeHtmlText(courseObj.titulo)}</strong>
+                <div class="sub">${cd.leis.length} lei(s) cadastrada(s) para este curso.</div>
+              </div>
+              ${isAdmin ? `
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                  <button type="button" class="primary" data-gen-scope="LEI_SECA" ${customCourseAiLoading ? "disabled" : ""}>🤖 Gerar Leis c/ IA</button>
+                  <button type="button" class="warn" id="btnOpenAddLeiForm">➕ Nova Lei Manual</button>
+                </div>
+              ` : ""}
+            </div>
+
+            ${isAdmin && (customCourseInlineEditor?.type === "NEW_LEI" || customCourseInlineEditor?.type === "EDIT_LEI") ? `
+              <div class="study-section-box" style="border-color:#10e0a0;">
+                <h4>${editObj ? "✏️ Editar Lei" : "➕ Nova Lei Seca"}</h4>
+                <div class="field-row">
+                  <input type="text" id="inpLeiTit" placeholder="Título da Lei (ex.: Lei nº 8.112/90)" value="${escapeHtmlAttr(editObj?.titulo || "")}" style="flex:2; min-width:220px;" />
+                  <input type="text" id="inpLeiSigla" placeholder="Sigla (ex.: CF/88)" value="${escapeHtmlAttr(editObj?.sigla || "")}" style="width:120px;" />
+                  <input type="text" id="inpLeiLink" placeholder="Link oficial Planalto (opcional)" value="${escapeHtmlAttr(editObj?.link || "")}" style="flex:1; min-width:200px;" />
+                </div>
+                <textarea id="inpLeiTexto" style="margin-top:8px; min-height:130px;" placeholder="Cole ou digite os artigos principais...">${escapeHtmlText(editObj?.texto || "")}</textarea>
+                <div class="field-row">
+                  <button type="button" class="success" id="btnConfirmLei">${editObj ? "Atualizar Lei" : "Adicionar Lei"}</button>
+                  <button type="button" id="btnCancelInlineEd">Cancelar</button>
+                </div>
+              </div>
+            ` : ""}
+
+            ${cd.leis.length === 0
+              ? `<div class="sub" style="margin-top:10px;">Nenhuma lei cadastrada ainda para este curso.</div>`
+              : cd.leis.map((l, idx) => `
+                <div class="law-box">
+                  <div class="row-controls" style="margin-bottom:6px;">
+                    <strong class="text-white">${escapeHtmlText(l.titulo)} <span class="save-badge">${escapeHtmlText(l.sigla || "LEI")}</span></strong>
+                    ${isAdmin && customCourseEditMode ? `
+                      <div style="display:flex; gap:6px;">
+                        <button type="button" class="warn" data-edit-lei="${idx}" style="padding:4px 9px; font-size:0.76rem;">✏️ Editar</button>
+                        <button type="button" class="danger" data-del-lei="${idx}" style="padding:4px 9px; font-size:0.76rem;">🗑️ Excluir</button>
+                      </div>
+                    ` : ""}
+                  </div>
+                  ${l.link ? `<a class="planalto-link" href="${escapeHtmlAttr(l.link)}" target="_blank" rel="noopener">Abrir texto oficial ↗</a>` : ""}
+                  <div class="law-text">${escapeHtmlText(l.texto || "")}</div>
+                </div>
+              `).join("")}
+          </div>
+        `;
+      }
+
+      // =====================================================================
+      // MÓDULO 4: QUESTÕES COMENTADAS INTERATIVAS
+      // =====================================================================
+      else if (moduleId === "QUESTOES_CRONOGRAMA") {
+        const editingIdx = (customCourseInlineEditor?.type === "EDIT_Q") ? customCourseInlineEditor.index : -1;
+        const editObj = editingIdx >= 0 ? cd.questoes[editingIdx] : null;
+        moduleHtml = `
+          <div class="panel">
+            <div class="row-controls">
+              <div>
+                <strong class="text-white text-base">📝 Questões Comentadas — ${escapeHtmlText(courseObj.titulo)}</strong>
+                <div class="sub">${cd.questoes.length} questão(ões) exclusiva(s) deste curso.</div>
+              </div>
+              ${isAdmin ? `
+                <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+                  <input type="text" id="inpCustomQFocus" placeholder="Assunto opcional p/ IA..." style="min-width:190px; padding:7px 10px;" />
+                  <button type="button" class="primary" id="btnGenCustomQFocus" ${customCourseAiLoading ? "disabled" : ""}>🤖 +10 Questões IA</button>
+                  <button type="button" class="warn" id="btnOpenAddQForm">➕ Nova Questão Manual</button>
+                </div>
+              ` : ""}
+            </div>
+
+            ${isAdmin && (customCourseInlineEditor?.type === "NEW_Q" || customCourseInlineEditor?.type === "EDIT_Q") ? `
+              <div class="study-section-box" style="border-color:#10e0a0;">
+                <h4>${editObj ? "✏️ Editar Questão" : "➕ Nova Questão Comentada"}</h4>
+                <div class="field-row">
+                  <input type="text" id="inpQDisc" placeholder="Disciplina" value="${escapeHtmlAttr(editObj?.disciplina || "")}" style="flex:1; min-width:160px;" />
+                  <input type="text" id="inpQAss" placeholder="Assunto" value="${escapeHtmlAttr(editObj?.assunto || "")}" style="flex:1; min-width:180px;" />
+                  <select id="selQCorr">
+                    ${["A","B","C","D"].map((lt, i) => `<option value="${i}" ${(editObj?.correta ?? 0) === i ? "selected" : ""}>Gabarito: ${lt}</option>`).join("")}
+                  </select>
+                </div>
+                <textarea id="inpQEnun" style="margin-top:8px; min-height:85px;" placeholder="Enunciado completo da questão...">${escapeHtmlText(editObj?.enunciado || "")}</textarea>
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:8px;">
+                  ${["A","B","C","D"].map((lt, i) => `
+                    <div>
+                      <input type="text" id="inpQAlt${i}" placeholder="Alternativa ${lt}) ..." value="${escapeHtmlAttr(editObj?.alternativas?.[i] || `${lt}) `)}" style="width:100%; margin-bottom:4px;" />
+                      <input type="text" id="inpQExp${i}" placeholder="Comentário da alternativa ${lt}" value="${escapeHtmlAttr(editObj?.explicacoesAlternativas?.[i] || "")}" style="width:100%; font-size:0.8rem;" />
+                    </div>
+                  `).join("")}
+                </div>
+                <div class="field-row">
+                  <button type="button" class="success" id="btnConfirmQ">${editObj ? "Atualizar Questão" : "Adicionar Questão"}</button>
+                  <button type="button" id="btnCancelInlineEd">Cancelar</button>
+                </div>
+              </div>
+            ` : ""}
+
+            ${cd.questoes.length === 0
+              ? `<div class="sub" style="margin-top:10px;">Nenhuma questão cadastrada ainda para este curso.</div>`
+              : cd.questoes.map((q, idx) => {
+                const ansKey = `${courseObj.id}_q_${q.id || idx}`;
+                const chosen = customCourseUserAnswers[ansKey];
+                const answered = chosen !== undefined;
+                return `
+                  <div class="study-section-box">
+                    <div class="row-controls" style="margin-bottom:6px;">
+                      <span class="q-meta" style="margin:0;">Questão ${idx + 1} • ${escapeHtmlText(q.disciplina)} (${escapeHtmlText(q.assunto)})</span>
+                      ${isAdmin && customCourseEditMode ? `
+                        <div style="display:flex; gap:6px;">
+                          <button type="button" class="warn" data-edit-q="${idx}" style="padding:4px 9px; font-size:0.76rem;">✏️ Editar</button>
+                          <button type="button" class="danger" data-del-q="${idx}" style="padding:4px 9px; font-size:0.76rem;">🗑️ Excluir</button>
+                        </div>
+                      ` : ""}
+                    </div>
+                    <div class="q-enunciado">${escapeHtmlText(q.enunciado)}</div>
+                    <div class="alt-list">
+                      ${(q.alternativas || []).map((alt, aIdx) => {
+                        let cls = "alt-btn";
+                        if (answered) {
+                          if (aIdx === q.correta) cls += " correct-ans";
+                          else if (aIdx === chosen) cls += " wrong-ans";
+                        }
+                        return `<button type="button" class="${cls}" data-cq-ans="${ansKey}:${aIdx}">${escapeHtmlText(alt)}</button>`;
+                      }).join("")}
+                    </div>
+                    ${answered ? `
+                      <div class="explanation-box">
+                        <h3>Gabarito Comentado</h3>
+                        ${(q.explicacoesAlternativas || []).map((e, eIdx) => `
+                          <div class="alt-exp-item ${eIdx === q.correta ? "is-right" : "is-wrong"}">${escapeHtmlText(e)}</div>
+                        `).join("")}
+                      </div>
+                    ` : ""}
+                  </div>
+                `;
+              }).join("")}
+          </div>
+        `;
+      }
+
+      // =====================================================================
+      // MÓDULO 5: SIMULADOS EXCLUSIVOS DO CURSO
+      // =====================================================================
+      else if (moduleId === "SIMULADOS") {
+        moduleHtml = `
+          <div class="panel">
+            <div class="row-controls">
+              <div>
+                <strong class="text-white text-base">🏆 Simulados — ${escapeHtmlText(courseObj.titulo)} (${escapeHtmlText(courseObj.banca || "Banca Oficial")})</strong>
+                <div class="sub">${cd.simulados.length} simulado(s) exclusivo(s) deste curso.</div>
+              </div>
+              ${isAdmin ? `
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                  <button type="button" class="primary" data-gen-scope="SIMULADOS" ${customCourseAiLoading ? "disabled" : ""}>🤖 Gerar Novo Simulado IA</button>
+                  <button type="button" class="warn" id="btnOpenAddSimForm">➕ Criar Simulado Manual</button>
+                </div>
+              ` : ""}
+            </div>
+
+            ${isAdmin && customCourseInlineEditor?.type === "NEW_SIM" ? `
+              <div class="study-section-box" style="border-color:#10e0a0;">
+                <h4>➕ Criar Novo Simulado</h4>
+                <div class="field-row">
+                  <input type="text" id="inpSimTit" placeholder="Título do Simulado" value="Simulado ${cd.simulados.length + 1} — ${escapeHtmlAttr(courseObj.titulo)}" style="flex:1; min-width:240px;" />
+                  <button type="button" class="success" id="btnConfirmAddSim">Criar Simulado</button>
+                  <button type="button" id="btnCancelInlineEd">Cancelar</button>
+                </div>
+              </div>
+            ` : ""}
+
+            ${cd.simulados.length === 0
+              ? `<div class="sub" style="margin-top:10px;">Nenhum simulado cadastrado ainda para este curso.</div>`
+              : cd.simulados.map((sim, sIdx) => {
+                const qs = sim.questoes || [];
+                let acertos = 0, respondidas = 0;
+                qs.forEach((q, qIdx) => {
+                  const ans = customCourseUserAnswers[`${courseObj.id}_sim_${sim.id}_${qIdx}`];
+                  if (ans !== undefined) {
+                    respondidas++;
+                    if (ans === q.correta) acertos++;
+                  }
+                });
+                return `
+                  <div class="study-section-box" style="border-color:#3b82f6;">
+                    <div class="row-controls" style="margin-bottom:8px;">
+                      <div>
+                        <strong class="text-white">🏆 ${escapeHtmlText(sim.titulo)} (${qs.length} questões • ${escapeHtmlText(sim.banca || courseObj.banca)})</strong>
+                        <div class="sub">Desempenho atual: <strong style="color:#10e0a0;">${acertos}/${qs.length} acertos</strong> (${respondidas} respondidas)</div>
+                      </div>
+                      ${isAdmin && customCourseEditMode ? `<button type="button" class="danger" data-del-sim="${sIdx}">🗑️ Excluir Simulado</button>` : ""}
+                    </div>
+                    ${qs.map((q, qIdx) => {
+                      const ansKey = `${courseObj.id}_sim_${sim.id}_${qIdx}`;
+                      const chosen = customCourseUserAnswers[ansKey];
+                      const answered = chosen !== undefined;
+                      return `
+                        <div class="day-block" style="margin-top:8px;">
+                          <div class="q-meta">Q${qIdx + 1} • ${escapeHtmlText(q.disciplina || "Geral")}</div>
+                          <div class="q-enunciado">${escapeHtmlText(q.enunciado)}</div>
+                          <div class="alt-list">
+                            ${(q.alternativas || []).map((alt, aIdx) => {
+                              let cls = "alt-btn";
+                              if (answered) {
+                                if (aIdx === q.correta) cls += " correct-ans";
+                                else if (aIdx === chosen) cls += " wrong-ans";
+                              }
+                              return `<button type="button" class="${cls}" data-cq-ans="${ansKey}:${aIdx}">${escapeHtmlText(alt)}</button>`;
+                            }).join("")}
+                          </div>
+                          ${answered && (q.explicacoesAlternativas || []).length ? `
+                            <div class="explanation-box">
+                              ${q.explicacoesAlternativas.map((e, eIdx) => `<div class="alt-exp-item ${eIdx === q.correta ? "is-right" : "is-wrong"}">${escapeHtmlText(e)}</div>`).join("")}
+                            </div>
+                          ` : ""}
+                        </div>
+                      `;
+                    }).join("")}
+                  </div>
+                `;
+              }).join("")}
+          </div>
+        `;
+      }
+
+      // =====================================================================
+      // MÓDULO 6: REDAÇÃO IA EXCLUSIVA DO CURSO
+      // =====================================================================
+      else if (moduleId === "REDACAO_IA") {
+        const temas = cd.redacaoConfig.temas || [];
+        moduleHtml = `
+          <div class="panel">
+            <div class="row-controls">
+              <div>
+                <strong class="text-white text-base">✍️ Redação IA — ${escapeHtmlText(courseObj.titulo)} (${escapeHtmlText(courseObj.banca || "Banca")})</strong>
+                <div class="sub">${escapeHtmlText(cd.redacaoConfig.regras || "")}</div>
+              </div>
+              ${isAdmin ? `<button type="button" class="primary" data-gen-scope="REDACAO_IA" ${customCourseAiLoading ? "disabled" : ""}>🤖 Gerar Temas de Redação IA</button>` : ""}
+            </div>
+
+            ${isAdmin && customCourseEditMode ? `
+              <div class="study-section-box" style="border-color:#f59e0b;">
+                <h4>✏️ Modelar Regras e Temas de Redação deste Curso</h4>
+                <textarea id="inpCustomRedRegras" style="min-height:65px;">${escapeHtmlText(cd.redacaoConfig.regras || "")}</textarea>
+                <div class="field-row">
+                  <input type="text" id="inpCustomRedNovoTema" placeholder="Adicionar novo tema de redação..." style="flex:1; min-width:220px;" />
+                  <button type="button" class="success" id="btnAddCustomRedTema">➕ Adicionar Tema</button>
+                  <button type="button" class="warn" id="btnApplyCustomRedRegras">Aplicar Regras</button>
+                </div>
+              </div>
+            ` : ""}
+
+            ${temas.length > 0 ? `
+              <div style="margin:10px 0;">
+                <div class="sub" style="margin-bottom:6px; color:#fde68a; font-weight:700;">Temas sugeridos para este curso (clique para selecionar):</div>
+                <div style="display:flex; flex-wrap:wrap; gap:6px;">
+                  ${temas.map((tm, i) => `
+                    <span style="display:inline-flex; align-items:center; gap:4px;">
+                      <button type="button" data-pick-red-tema="${escapeHtmlAttr(tm)}" style="padding:5px 10px; font-size:0.78rem;">${escapeHtmlText(tm)}</button>
+                      ${isAdmin && customCourseEditMode ? `<button type="button" class="danger" data-del-red-tema="${i}" style="padding:4px 7px; font-size:0.72rem;">✕</button>` : ""}
+                    </span>
+                  `).join("")}
+                </div>
+              </div>
+            ` : ""}
+
+            <div class="study-section-box">
+              <input type="text" id="inpCustomRedTemaUser" value="${escapeHtmlAttr(customCourseRedacaoTema)}" placeholder="Tema da redação..." style="width:100%; margin-bottom:8px;" />
+              <textarea id="inpCustomRedTextoUser" style="min-height:180px;" placeholder="Digite sua redação aqui para correção com IA no padrão ${escapeHtmlAttr(courseObj.banca || "da banca")}...">${escapeHtmlText(customCourseRedacaoTexto)}</textarea>
+              <div class="field-row">
+                <button type="button" class="success" id="btnCorrigirCustomRed" ${customCourseRedacaoLoading ? "disabled" : ""}>
+                  ${customCourseRedacaoLoading ? "⏳ Corrigindo com IA..." : "🤖 Corrigir Redação com IA"}
+                </button>
+              </div>
+              ${customCourseRedacaoErr ? `<div class="msg-err">${customCourseRedacaoErr}</div>` : ""}
+              ${customCourseRedacaoRes ? `
+                <div class="score-box" style="margin-top:12px;">
+                  <strong class="text-white">Nota Estimada: <span style="color:#10e0a0;">${customCourseRedacaoRes.notaFinal ?? "--"}</span></strong>
+                  <div class="sub">${escapeHtmlText(customCourseRedacaoRes.alertaLinhas || "")}</div>
+                  <div class="law-text" style="margin-top:8px;">${escapeHtmlText(customCourseRedacaoRes.comentarioGeral || "")}</div>
+                  ${(customCourseRedacaoRes.criterios || []).map(c => `<div class="alt-exp-item is-right"><strong>${escapeHtmlText(c.nome)} (${c.nota}/${c.max}):</strong> ${escapeHtmlText(c.comentario)}</div>`).join("")}
+                </div>
+              ` : ""}
+            </div>
+          </div>
+        `;
+      }
+
+      // =====================================================================
+      // MÓDULO EXTRA: QUALQUER ABA PERSONALIZADA CRIADA PELO ADMIN / MESTRE
+      // =====================================================================
+      else {
+        const tabObj = cd.tabs.find(t => t.id === moduleId) || { id: moduleId, label: "Módulo Personalizado" };
+        if (!Array.isArray(cd.customTabsData[moduleId])) cd.customTabsData[moduleId] = [];
+        const items = cd.customTabsData[moduleId];
+        const editingIdx = (customCourseInlineEditor?.type === "EDIT_CUSTOM_ITEM" && customCourseInlineEditor.tabId === moduleId) ? customCourseInlineEditor.index : -1;
+        const editObj = editingIdx >= 0 ? items[editingIdx] : null;
+
+        moduleHtml = `
+          <div class="panel">
+            <div class="row-controls">
+              <div>
+                <strong class="text-white text-base">🧩 ${escapeHtmlText(tabObj.label)} — ${escapeHtmlText(courseObj.titulo)}</strong>
+                <div class="sub">${items.length} bloco(s) de conteúdo neste módulo personalizado.</div>
+              </div>
+              ${isAdmin ? `<button type="button" class="warn" id="btnOpenAddCustomItem">➕ Novo Bloco de Conteúdo</button>` : ""}
+            </div>
+
+            ${isAdmin && ((customCourseInlineEditor?.type === "NEW_CUSTOM_ITEM" || customCourseInlineEditor?.type === "EDIT_CUSTOM_ITEM") && customCourseInlineEditor.tabId === moduleId) ? `
+              <div class="study-section-box" style="border-color:#10e0a0;">
+                <h4>${editObj ? "✏️ Editar Bloco" : "➕ Novo Bloco em " + escapeHtmlText(tabObj.label)}</h4>
+                <div class="field-row">
+                  <input type="text" id="inpCustItemTit" placeholder="Título do bloco" value="${escapeHtmlAttr(editObj?.titulo || "")}" style="flex:1; min-width:220px;" />
+                  <input type="text" id="inpCustItemLink" placeholder="Link opcional (YouTube, PDF, Drive...)" value="${escapeHtmlAttr(editObj?.link || "")}" style="flex:1; min-width:220px;" />
+                </div>
+                <textarea id="inpCustItemBody" style="margin-top:8px; min-height:110px;" placeholder="Conteúdo, resumo, checklist ou orientações...">${escapeHtmlText(editObj?.conteudo || "")}</textarea>
+                <div class="field-row">
+                  <button type="button" class="success" id="btnConfirmCustomItem">${editObj ? "Atualizar Bloco" : "Adicionar Bloco"}</button>
+                  <button type="button" id="btnCancelInlineEd">Cancelar</button>
+                </div>
+              </div>
+            ` : ""}
+
+            ${items.length === 0
+              ? `<div class="sub" style="margin-top:10px;">Nenhum conteúdo cadastrado ainda nesta aba. ${isAdmin ? "Clique em <strong>➕ Novo Bloco de Conteúdo</strong> para montar esta aba." : ""}</div>`
+              : items.map((it, idx) => `
+                <div class="study-section-box">
+                  <div class="row-controls" style="margin-bottom:6px;">
+                    <h4>${escapeHtmlText(it.titulo)}</h4>
+                    ${isAdmin && customCourseEditMode ? `
+                      <div style="display:flex; gap:6px;">
+                        <button type="button" class="warn" data-edit-citem="${idx}" style="padding:4px 9px; font-size:0.76rem;">✏️ Editar</button>
+                        <button type="button" class="danger" data-del-citem="${idx}" style="padding:4px 9px; font-size:0.76rem;">🗑️ Excluir</button>
+                      </div>
+                    ` : ""}
+                  </div>
+                  ${it.link ? `<a class="planalto-link" href="${escapeHtmlAttr(it.link)}" target="_blank" rel="noopener">Abrir link / material ↗</a>` : ""}
+                  <div class="law-text">${escapeHtmlText(it.conteudo || "")}</div>
+                </div>
+              `).join("")}
+          </div>
+        `;
+      }
+
       mainContent.innerHTML = adminCommandBarHtml + moduleHtml;
 
-      // Bind Admin/Mestre command buttons
+      // =====================================================================
+      // BINDINGS GLOBAIS DA BARRA DE COMANDO ADMIN / MESTRE
+      // =====================================================================
       const btnGenAll = document.getElementById("btnCustomCourseGenAll");
       if (btnGenAll) btnGenAll.onclick = () => generateFullCustomCourseWithAI(courseObj, "ALL");
 
       const btnToggleEdit = document.getElementById("btnCustomCourseToggleEdit");
-      if (btnToggleEdit) btnToggleEdit.onclick = () => { customCourseEditMode = !customCourseEditMode; renderAll(); };
+      if (btnToggleEdit) btnToggleEdit.onclick = () => {
+        customCourseEditMode = !customCourseEditMode;
+        if (!customCourseEditMode) customCourseInlineEditor = null;
+        renderAll();
+      };
 
       const btnSaveCloud = document.getElementById("btnCustomCourseSaveCloud");
       if (btnSaveCloud) btnSaveCloud.onclick = () => saveCustomCourseChangesNow(courseObj);
 
-      const btnGenSim = document.getElementById("btnGenCustomSimIA");
-      if (btnGenSim) btnGenSim.onclick = () => generateFullCustomCourseWithAI(courseObj, "SIMULADOS");
+      mainContent.querySelectorAll("[data-gen-scope]").forEach(btn => {
+        btn.onclick = () => {
+          const scope = btn.getAttribute("data-gen-scope");
+          const edTxtEl = document.getElementById("txtCourseEdital");
+          if (edTxtEl) cd.editalTexto = edTxtEl.value;
+          const semEl = document.getElementById("inpCourseSemanasAlvo");
+          if (semEl) cd.semanasAlvo = Math.max(1, Math.min(12, Number(semEl.value) || 4));
+          generateFullCustomCourseWithAI(courseObj, scope);
+        };
+      });
 
-      // Bind manual add/delete for Admin/Mestre
-      const btnAddSem = document.getElementById("btnAddCustomSemana");
-      if (btnAddSem) btnAddSem.onclick = () => {
-        const tit = prompt("Título da nova semana:", `Semana ${cd.cronograma.length + 1}`);
-        if (!tit) return;
-        cd.cronograma.push({ numero: cd.cronograma.length + 1, titulo: tit.trim(), dias: [] });
-        cd.updatedAt = Date.now();
-        customCourseEditMode = true;
-        persistAll("Semana adicionada");
+      const btnCancelEd = document.getElementById("btnCancelInlineEd");
+      if (btnCancelEd) btnCancelEd.onclick = () => { customCourseInlineEditor = null; renderAll(); };
+
+      // Bindings EDITAL_GESTAO
+      const txtEdital = document.getElementById("txtCourseEdital");
+      if (txtEdital) txtEdital.oninput = () => { cd.editalTexto = txtEdital.value; customCourseDirty = true; };
+
+      const inpSemAlvo = document.getElementById("inpCourseSemanasAlvo");
+      if (inpSemAlvo) inpSemAlvo.onchange = () => { cd.semanasAlvo = Math.max(1, Math.min(12, Number(inpSemAlvo.value) || 4)); markCustomCourseModified(courseObj.id, "Nº de semanas atualizado"); renderAll(); };
+
+      const btnAddEdDisc = document.getElementById("btnAddEditalDisc");
+      if (btnAddEdDisc) btnAddEdDisc.onclick = () => {
+        const nome = (document.getElementById("inpNewDiscNome")?.value || "").trim();
+        const assStr = (document.getElementById("inpNewDiscAssuntos")?.value || "").trim();
+        if (!nome) return;
+        const assuntos = assStr ? assStr.split(/[,;\n]+/).map(x => x.trim()).filter(Boolean) : ["Tópicos Gerais"];
+        cd.editalDisciplinas.push({ id: `disc_${Date.now()}`, nome, assuntos });
+        markCustomCourseModified(courseObj.id, `Disciplina "${nome}" adicionada`);
         renderAll();
       };
 
-      mainContent.querySelectorAll("[data-add-dia-sem]").forEach(btn => {
+      mainContent.querySelectorAll("[data-del-edital-disc]").forEach(btn => {
         btn.onclick = () => {
-          const sIdx = Number(btn.getAttribute("data-add-dia-sem"));
-          const dia = prompt("Dia da semana (ex.: Segunda-Feira):", "Segunda-Feira");
-          if (!dia) return;
-          const disc = prompt("Disciplina:", "Direito Constitucional") || "Geral";
-          const ass = prompt("Assunto:", "Princípios Fundamentais") || "Tópico do Edital";
-          const tops = (prompt("Tópicos separados por ponto e vírgula (;):", "Teoria; Exercícios; Resumo") || "").split(";").map(x => x.trim()).filter(Boolean);
-          cd.cronograma[sIdx].dias.push({ dia, disciplina: disc, assunto: ass, topicos: tops });
-          cd.updatedAt = Date.now();
-          persistAll("Dia adicionado ao cronograma");
+          cd.editalDisciplinas.splice(Number(btn.getAttribute("data-del-edital-disc")), 1);
+          markCustomCourseModified(courseObj.id, "Disciplina removida");
           renderAll();
         };
       });
 
+      mainContent.querySelectorAll("[data-ai-disc-q]").forEach(btn => {
+        btn.onclick = () => {
+          const d = cd.editalDisciplinas[Number(btn.getAttribute("data-ai-disc-q"))];
+          if (d) generateFullCustomCourseWithAI(courseObj, "QUESTOES_CRONOGRAMA", `${d.nome}: ${(d.assuntos || []).join(", ")}`);
+        };
+      });
+
+      // Modelador de Abas
+      const btnAddTab = document.getElementById("btnAddCustomTab");
+      if (btnAddTab) btnAddTab.onclick = () => {
+        const label = (document.getElementById("inpNewCustomTabName")?.value || "").trim();
+        const icon = document.getElementById("selNewCustomTabIcon")?.value || "folder-kanban";
+        if (!label) return;
+        const tid = `CUSTOM_TAB_${Date.now()}`;
+        cd.tabs.push({ id: tid, label, icon, enabled: true, builtIn: false });
+        cd.customTabsData[tid] = [];
+        markCustomCourseModified(courseObj.id, `Aba "${label}" criada`);
+        renderAll();
+      };
+
+      mainContent.querySelectorAll("[data-rename-tab]").forEach(inp => {
+        inp.onchange = () => {
+          const idx = Number(inp.getAttribute("data-rename-tab"));
+          const v = inp.value.trim();
+          if (v && cd.tabs[idx]) {
+            cd.tabs[idx].label = v;
+            markCustomCourseModified(courseObj.id, `Aba renomeada para "${v}"`);
+            renderAll();
+          }
+        };
+      });
+
+      mainContent.querySelectorAll("[data-toggle-tab]").forEach(chk => {
+        chk.onchange = () => {
+          const idx = Number(chk.getAttribute("data-toggle-tab"));
+          if (cd.tabs[idx]) {
+            cd.tabs[idx].enabled = chk.checked;
+            markCustomCourseModified(courseObj.id, "Visibilidade da aba alterada");
+            renderAll();
+          }
+        };
+      });
+
+      mainContent.querySelectorAll("[data-move-tab-up]").forEach(btn => {
+        btn.onclick = () => {
+          const idx = Number(btn.getAttribute("data-move-tab-up"));
+          if (idx > 0) {
+            [cd.tabs[idx - 1], cd.tabs[idx]] = [cd.tabs[idx], cd.tabs[idx - 1]];
+            markCustomCourseModified(courseObj.id, "Ordem das abas alterada");
+            renderAll();
+          }
+        };
+      });
+
+      mainContent.querySelectorAll("[data-move-tab-dn]").forEach(btn => {
+        btn.onclick = () => {
+          const idx = Number(btn.getAttribute("data-move-tab-dn"));
+          if (idx < cd.tabs.length - 1) {
+            [cd.tabs[idx + 1], cd.tabs[idx]] = [cd.tabs[idx], cd.tabs[idx + 1]];
+            markCustomCourseModified(courseObj.id, "Ordem das abas alterada");
+            renderAll();
+          }
+        };
+      });
+
+      mainContent.querySelectorAll("[data-del-custom-tab]").forEach(btn => {
+        btn.onclick = () => {
+          const idx = Number(btn.getAttribute("data-del-custom-tab"));
+          const removed = cd.tabs[idx];
+          if (removed && !removed.builtIn) {
+            cd.tabs.splice(idx, 1);
+            delete cd.customTabsData[removed.id];
+            markCustomCourseModified(courseObj.id, `Aba "${removed.label}" removida`);
+            renderAll();
+          }
+        };
+      });
+
+      // Bindings CRONOGRAMA
+      const btnOpenAddSem = document.getElementById("btnOpenAddSemForm");
+      if (btnOpenAddSem) btnOpenAddSem.onclick = () => { customCourseEditMode = true; customCourseInlineEditor = { type: "NEW_SEMANA" }; renderAll(); };
+
+      const btnConfSem = document.getElementById("btnConfirmAddSem");
+      if (btnConfSem) btnConfSem.onclick = () => {
+        const tit = (document.getElementById("inpSemTitulo")?.value || "").trim() || `Semana ${cd.cronograma.length + 1}`;
+        cd.cronograma.push({ id: `sem_${Date.now()}`, numero: cd.cronograma.length + 1, titulo: tit, dias: [] });
+        customCourseInlineEditor = null;
+        markCustomCourseModified(courseObj.id, "Nova semana adicionada");
+        renderAll();
+      };
+
+      mainContent.querySelectorAll("[data-open-add-dia]").forEach(btn => {
+        btn.onclick = () => { customCourseInlineEditor = { type: "NEW_DIA", index: Number(btn.getAttribute("data-open-add-dia")) }; renderAll(); };
+      });
+
+      const btnConfDia = document.getElementById("btnConfirmAddDia");
+      if (btnConfDia) btnConfDia.onclick = () => {
+        const sIdx = customCourseInlineEditor?.index ?? 0;
+        const dia = document.getElementById("inpDiaNome")?.value || "Segunda-Feira";
+        const disc = (document.getElementById("inpDiaDisc")?.value || "").trim() || "Geral";
+        const ass = (document.getElementById("inpDiaAss")?.value || "").trim() || "Assunto do Edital";
+        const tops = (document.getElementById("inpDiaTops")?.value || "").split(";").map(x => x.trim()).filter(Boolean);
+        cd.cronograma[sIdx].dias.push({ dia, disciplina: disc, assunto: ass, topicos: tops.length ? tops : ["Estudo da teoria", "Exercícios"] });
+        customCourseInlineEditor = null;
+        markCustomCourseModified(courseObj.id, "Dia adicionado ao cronograma");
+        renderAll();
+      };
+
       mainContent.querySelectorAll("[data-del-sem]").forEach(btn => {
         btn.onclick = () => {
           cd.cronograma.splice(Number(btn.getAttribute("data-del-sem")), 1);
-          cd.updatedAt = Date.now();
-          persistAll("Semana removida");
+          cd.cronograma.forEach((s, i) => s.numero = i + 1);
+          markCustomCourseModified(courseObj.id, "Semana removida");
           renderAll();
         };
       });
@@ -13573,101 +14483,229 @@ Gere pelo menos 1 semana completa no cronograma (6 dias), 4 assuntos resumidos, 
         btn.onclick = () => {
           const [sIdx, dIdx] = btn.getAttribute("data-del-dia").split(":").map(Number);
           cd.cronograma[sIdx].dias.splice(dIdx, 1);
-          cd.updatedAt = Date.now();
-          persistAll("Dia removido");
+          markCustomCourseModified(courseObj.id, "Dia removido");
           renderAll();
         };
       });
 
-      const btnAddAss = document.getElementById("btnAddCustomAssunto");
-      if (btnAddAss) btnAddAss.onclick = () => {
-        const disc = prompt("Disciplina:", "Língua Portuguesa");
-        if (!disc) return;
-        const ass = prompt("Nome do Assunto:", "Interpretação de Texto");
+      mainContent.querySelectorAll("[data-toggle-done-day]").forEach(btn => {
+        btn.onclick = () => {
+          const dk = btn.getAttribute("data-toggle-done-day");
+          ws.customCoursesDoneDays[dk] = !ws.customCoursesDoneDays[dk];
+          persistAll("Progresso do cronograma atualizado");
+          renderAll();
+        };
+      });
+
+      // Bindings ASSUNTOS
+      const btnOpenAss = document.getElementById("btnOpenAddAssuntoForm");
+      if (btnOpenAss) btnOpenAss.onclick = () => { customCourseEditMode = true; customCourseInlineEditor = { type: "NEW_ASSUNTO" }; renderAll(); };
+
+      mainContent.querySelectorAll("[data-edit-assunto]").forEach(btn => {
+        btn.onclick = () => { customCourseInlineEditor = { type: "EDIT_ASSUNTO", index: Number(btn.getAttribute("data-edit-assunto")) }; renderAll(); };
+      });
+
+      const btnConfAss = document.getElementById("btnConfirmAssunto");
+      if (btnConfAss) btnConfAss.onclick = () => {
+        const disc = (document.getElementById("inpAssDisc")?.value || "").trim() || "Geral";
+        const ass = (document.getElementById("inpAssNome")?.value || "").trim();
         if (!ass) return;
-        const res = prompt("Resumo do assunto:", "Resumo objetivo focado na banca...") || "";
-        cd.assuntos.push({ id: `ass_${Date.now()}`, disciplina: disc, assunto: ass, resumo: res, pontosChave: [], pegadinhas: [] });
-        cd.updatedAt = Date.now();
-        persistAll("Assunto adicionado");
+        const resumo = (document.getElementById("inpAssResumo")?.value || "").trim();
+        const pontosChave = (document.getElementById("inpAssPontos")?.value || "").split(";").map(x => x.trim()).filter(Boolean);
+        const pegadinhas = (document.getElementById("inpAssPegs")?.value || "").split(";").map(x => x.trim()).filter(Boolean);
+        if (customCourseInlineEditor?.type === "EDIT_ASSUNTO") {
+          cd.assuntos[customCourseInlineEditor.index] = { ...cd.assuntos[customCourseInlineEditor.index], disciplina: disc, assunto: ass, resumo, pontosChave, pegadinhas };
+        } else {
+          cd.assuntos.push({ id: `ass_${Date.now()}`, disciplina: disc, assunto: ass, resumo, pontosChave, pegadinhas });
+        }
+        customCourseInlineEditor = null;
+        markCustomCourseModified(courseObj.id, "Assunto atualizado");
         renderAll();
       };
 
       mainContent.querySelectorAll("[data-del-assunto]").forEach(btn => {
-        btn.onclick = () => {
-          cd.assuntos.splice(Number(btn.getAttribute("data-del-assunto")), 1);
-          cd.updatedAt = Date.now();
-          persistAll("Assunto removido");
-          renderAll();
-        };
+        btn.onclick = () => { cd.assuntos.splice(Number(btn.getAttribute("data-del-assunto")), 1); markCustomCourseModified(courseObj.id, "Assunto excluído"); renderAll(); };
       });
 
-      const btnAddLei = document.getElementById("btnAddCustomLei");
-      if (btnAddLei) btnAddLei.onclick = () => {
-        const tit = prompt("Nome da Lei:", "Constituição Federal — Art. 5º");
-        if (!tit) return;
-        const sigla = prompt("Sigla:", "CF/88") || "LEI";
-        const link = prompt("Link oficial (opcional):", "https://www.planalto.gov.br") || "";
-        const texto = prompt("Texto/artigos principais:", "Art. 5º Todos são iguais perante a lei...") || "";
-        cd.leis.push({ id: `lei_${Date.now()}`, titulo: tit, sigla, link, texto });
-        cd.updatedAt = Date.now();
-        persistAll("Lei adicionada");
+      // Bindings LEI SECA
+      const btnOpenLei = document.getElementById("btnOpenAddLeiForm");
+      if (btnOpenLei) btnOpenLei.onclick = () => { customCourseEditMode = true; customCourseInlineEditor = { type: "NEW_LEI" }; renderAll(); };
+
+      mainContent.querySelectorAll("[data-edit-lei]").forEach(btn => {
+        btn.onclick = () => { customCourseInlineEditor = { type: "EDIT_LEI", index: Number(btn.getAttribute("data-edit-lei")) }; renderAll(); };
+      });
+
+      const btnConfLei = document.getElementById("btnConfirmLei");
+      if (btnConfLei) btnConfLei.onclick = () => {
+        const titulo = (document.getElementById("inpLeiTit")?.value || "").trim();
+        if (!titulo) return;
+        const sigla = (document.getElementById("inpLeiSigla")?.value || "").trim() || "LEI";
+        const link = (document.getElementById("inpLeiLink")?.value || "").trim();
+        const texto = (document.getElementById("inpLeiTexto")?.value || "").trim();
+        if (customCourseInlineEditor?.type === "EDIT_LEI") {
+          cd.leis[customCourseInlineEditor.index] = { ...cd.leis[customCourseInlineEditor.index], titulo, sigla, link, texto };
+        } else {
+          cd.leis.push({ id: `lei_${Date.now()}`, titulo, sigla, link, texto });
+        }
+        customCourseInlineEditor = null;
+        markCustomCourseModified(courseObj.id, "Lei atualizada");
         renderAll();
       };
 
       mainContent.querySelectorAll("[data-del-lei]").forEach(btn => {
-        btn.onclick = () => {
-          cd.leis.splice(Number(btn.getAttribute("data-del-lei")), 1);
-          cd.updatedAt = Date.now();
-          persistAll("Lei removida");
-          renderAll();
-        };
+        btn.onclick = () => { cd.leis.splice(Number(btn.getAttribute("data-del-lei")), 1); markCustomCourseModified(courseObj.id, "Lei excluída"); renderAll(); };
       });
 
-      const btnAddQ = document.getElementById("btnAddCustomQuestao");
-      if (btnAddQ) btnAddQ.onclick = () => {
-        const disc = prompt("Disciplina:", "Geral") || "Geral";
-        const ass = prompt("Assunto:", "Edital") || "Edital";
-        const enun = prompt("Enunciado da questão:");
-        if (!enun) return;
-        const a = prompt("Alternativa A:", "A) ") || "A) Opção A";
-        const b = prompt("Alternativa B:", "B) ") || "B) Opção B";
-        const c = prompt("Alternativa C:", "C) ") || "C) Opção C";
-        const d = prompt("Alternativa D:", "D) ") || "D) Opção D";
-        const corrStr = (prompt("Letra correta (A, B, C ou D):", "A") || "A").trim().toUpperCase();
-        const corrMap = { A: 0, B: 1, C: 2, D: 3 };
-        const correta = corrStr in corrMap ? corrMap[corrStr] : 0;
-        cd.questoes.push({
-          id: `q_${Date.now()}`,
-          disciplina: disc,
-          assunto: ass,
-          enunciado: enun,
-          alternativas: [a, b, c, d].map((x, i) => formatarAlternativa(x, i)),
-          correta,
-          explicacoesAlternativas: [a, b, c, d].map((x, i) => i === correta ? `${x} — Correta.` : `${x} — Incorreta.`)
+      // Bindings QUESTÕES
+      const btnGenQFocus = document.getElementById("btnGenCustomQFocus");
+      if (btnGenQFocus) btnGenQFocus.onclick = () => {
+        const focus = (document.getElementById("inpCustomQFocus")?.value || "").trim();
+        generateFullCustomCourseWithAI(courseObj, "QUESTOES_CRONOGRAMA", focus);
+      };
+
+      const btnOpenQ = document.getElementById("btnOpenAddQForm");
+      if (btnOpenQ) btnOpenQ.onclick = () => { customCourseEditMode = true; customCourseInlineEditor = { type: "NEW_Q" }; renderAll(); };
+
+      mainContent.querySelectorAll("[data-edit-q]").forEach(btn => {
+        btn.onclick = () => { customCourseInlineEditor = { type: "EDIT_Q", index: Number(btn.getAttribute("data-edit-q")) }; renderAll(); };
+      });
+
+      const btnConfQ = document.getElementById("btnConfirmQ");
+      if (btnConfQ) btnConfQ.onclick = () => {
+        const disciplina = (document.getElementById("inpQDisc")?.value || "").trim() || "Geral";
+        const assunto = (document.getElementById("inpQAss")?.value || "").trim() || "Edital";
+        const enunciado = (document.getElementById("inpQEnun")?.value || "").trim();
+        if (!enunciado) return;
+        const correta = Number(document.getElementById("selQCorr")?.value) || 0;
+        const alternativas = [0,1,2,3].map(i => formatarAlternativa((document.getElementById(`inpQAlt${i}`)?.value || "").trim() || `Opção ${i+1}`, i));
+        const explicacoesAlternativas = [0,1,2,3].map(i => {
+          const raw = (document.getElementById(`inpQExp${i}`)?.value || "").trim();
+          return raw ? formatarAlternativa(raw, i) : (i === correta ? `${alternativas[i]} — Alternativa correta.` : `${alternativas[i]} — Alternativa incorreta.`);
         });
-        cd.updatedAt = Date.now();
-        persistAll("Questão adicionada");
+        if (customCourseInlineEditor?.type === "EDIT_Q") {
+          cd.questoes[customCourseInlineEditor.index] = { ...cd.questoes[customCourseInlineEditor.index], disciplina, assunto, enunciado, alternativas, correta, explicacoesAlternativas };
+        } else {
+          cd.questoes.push({ id: `q_${Date.now()}`, disciplina, assunto, enunciado, alternativas, correta, explicacoesAlternativas });
+        }
+        customCourseInlineEditor = null;
+        markCustomCourseModified(courseObj.id, "Questão salva no rascunho");
         renderAll();
       };
 
       mainContent.querySelectorAll("[data-del-q]").forEach(btn => {
-        btn.onclick = () => {
-          cd.questoes.splice(Number(btn.getAttribute("data-del-q")), 1);
-          cd.updatedAt = Date.now();
-          persistAll("Questão removida");
-          renderAll();
-        };
+        btn.onclick = () => { cd.questoes.splice(Number(btn.getAttribute("data-del-q")), 1); markCustomCourseModified(courseObj.id, "Questão excluída"); renderAll(); };
       });
+
+      // Bindings SIMULADOS
+      const btnOpenSim = document.getElementById("btnOpenAddSimForm");
+      if (btnOpenSim) btnOpenSim.onclick = () => { customCourseEditMode = true; customCourseInlineEditor = { type: "NEW_SIM" }; renderAll(); };
+
+      const btnConfSim = document.getElementById("btnConfirmAddSim");
+      if (btnConfSim) btnConfSim.onclick = () => {
+        const tit = (document.getElementById("inpSimTit")?.value || "").trim() || `Simulado ${cd.simulados.length + 1}`;
+        cd.simulados.push({ id: `sim_${Date.now()}`, titulo: tit, banca: courseObj.banca || "Banca Oficial", questoes: [] });
+        customCourseInlineEditor = null;
+        markCustomCourseModified(courseObj.id, "Simulado criado");
+        renderAll();
+      };
 
       mainContent.querySelectorAll("[data-del-sim]").forEach(btn => {
+        btn.onclick = () => { cd.simulados.splice(Number(btn.getAttribute("data-del-sim")), 1); markCustomCourseModified(courseObj.id, "Simulado excluído"); renderAll(); };
+      });
+
+      // Bindings REDAÇÃO IA
+      const btnAddRedTema = document.getElementById("btnAddCustomRedTema");
+      if (btnAddRedTema) btnAddRedTema.onclick = () => {
+        const tm = (document.getElementById("inpCustomRedNovoTema")?.value || "").trim();
+        if (!tm) return;
+        cd.redacaoConfig.temas.push(tm);
+        markCustomCourseModified(courseObj.id, "Tema de redação adicionado");
+        renderAll();
+      };
+
+      const btnAppRedRegras = document.getElementById("btnApplyCustomRedRegras");
+      if (btnAppRedRegras) btnAppRedRegras.onclick = () => {
+        cd.redacaoConfig.regras = (document.getElementById("inpCustomRedRegras")?.value || "").trim();
+        markCustomCourseModified(courseObj.id, "Regras de redação atualizadas");
+        renderAll();
+      };
+
+      mainContent.querySelectorAll("[data-del-red-tema]").forEach(btn => {
+        btn.onclick = () => { cd.redacaoConfig.temas.splice(Number(btn.getAttribute("data-del-red-tema")), 1); markCustomCourseModified(courseObj.id, "Tema removido"); renderAll(); };
+      });
+
+      mainContent.querySelectorAll("[data-pick-red-tema]").forEach(btn => {
         btn.onclick = () => {
-          cd.simulados.splice(Number(btn.getAttribute("data-del-sim")), 1);
-          cd.updatedAt = Date.now();
-          persistAll("Simulado removido");
+          customCourseRedacaoTema = btn.getAttribute("data-pick-red-tema") || "";
+          const el = document.getElementById("inpCustomRedTemaUser");
+          if (el) el.value = customCourseRedacaoTema;
+        };
+      });
+
+      const btnCorrRed = document.getElementById("btnCorrigirCustomRed");
+      if (btnCorrRed) btnCorrRed.onclick = async () => {
+        customCourseRedacaoTema = (document.getElementById("inpCustomRedTemaUser")?.value || "").trim();
+        customCourseRedacaoTexto = (document.getElementById("inpCustomRedTextoUser")?.value || "").trim();
+        if (customCourseRedacaoTexto.length < 40) {
+          customCourseRedacaoErr = "Digite sua redação antes de solicitar a correção.";
+          renderAll();
+          return;
+        }
+        customCourseRedacaoLoading = true;
+        customCourseRedacaoErr = "";
+        renderAll();
+        try {
+          customCourseRedacaoRes = await callGeminiRedacaoMultimodal({
+            tema: customCourseRedacaoTema,
+            arquivoBase64: "",
+            mimeType: "",
+            textoManual: customCourseRedacaoTexto,
+            cursoTitulo: courseObj.titulo,
+            bancaNome: courseObj.banca,
+            regrasTexto: cd.redacaoConfig.regras
+          });
+        } catch (err) {
+          customCourseRedacaoErr = err?.message || "Erro ao corrigir redação.";
+        } finally {
+          customCourseRedacaoLoading = false;
+          renderAll();
+        }
+      };
+
+      // Bindings CUSTOM TABS
+      const btnOpenCItem = document.getElementById("btnOpenAddCustomItem");
+      if (btnOpenCItem) btnOpenCItem.onclick = () => { customCourseEditMode = true; customCourseInlineEditor = { type: "NEW_CUSTOM_ITEM", tabId: moduleId }; renderAll(); };
+
+      mainContent.querySelectorAll("[data-edit-citem]").forEach(btn => {
+        btn.onclick = () => { customCourseInlineEditor = { type: "EDIT_CUSTOM_ITEM", tabId: moduleId, index: Number(btn.getAttribute("data-edit-citem")) }; renderAll(); };
+      });
+
+      const btnConfCItem = document.getElementById("btnConfirmCustomItem");
+      if (btnConfCItem) btnConfCItem.onclick = () => {
+        const titulo = (document.getElementById("inpCustItemTit")?.value || "").trim();
+        if (!titulo) return;
+        const link = (document.getElementById("inpCustItemLink")?.value || "").trim();
+        const conteudo = (document.getElementById("inpCustItemBody")?.value || "").trim();
+        if (!Array.isArray(cd.customTabsData[moduleId])) cd.customTabsData[moduleId] = [];
+        if (customCourseInlineEditor?.type === "EDIT_CUSTOM_ITEM") {
+          cd.customTabsData[moduleId][customCourseInlineEditor.index] = { ...cd.customTabsData[moduleId][customCourseInlineEditor.index], titulo, link, conteudo };
+        } else {
+          cd.customTabsData[moduleId].push({ id: `ci_${Date.now()}`, titulo, link, conteudo });
+        }
+        customCourseInlineEditor = null;
+        markCustomCourseModified(courseObj.id, "Bloco personalizado atualizado");
+        renderAll();
+      };
+
+      mainContent.querySelectorAll("[data-del-citem]").forEach(btn => {
+        btn.onclick = () => {
+          cd.customTabsData[moduleId].splice(Number(btn.getAttribute("data-del-citem")), 1);
+          markCustomCourseModified(courseObj.id, "Bloco personalizado excluído");
           renderAll();
         };
       });
 
+      // Respostas de questões/simulados
       mainContent.querySelectorAll("[data-cq-ans]").forEach(btn => {
         btn.onclick = () => {
           const [key, idxStr] = btn.getAttribute("data-cq-ans").split(":");
@@ -13714,10 +14752,14 @@ Gere pelo menos 1 semana completa no cronograma (6 dias), 4 assuntos resumidos, 
       const isMaster = isCurrentMaster();
       const isAdmin = isCurrentAdmin();
       const roleTag = isMaster ? " [MESTRE]" : (isAdmin ? " [ADMIN]" : "");
+      const activeCourseHeader = getActiveCourseObj();
       const perfHeader = computeUserPerformance(ws);
       const rankHeader = getRankByXP(perfHeader.totalXP);
       const tituloHeader = ws.tituloEquipado ? ` • ${ws.tituloEquipado}` : "";
-      activeUserLine.innerHTML = `<span class="rank-chip" style="margin-right:6px;">${renderRankEmblemSvg(rankHeader.current, 18)} ${rankHeader.current.sigla} (${perfHeader.totalXP} XP)</span> ${displayName}${roleTag}${tituloHeader} • Prova: 21/02/2027`;
+      const courseHeaderTxt = (secaoPrincipal === "CURSOS_HUB" || !activeCourseHeader)
+        ? "Hub de Cursos"
+        : `${activeCourseHeader.titulo} • Prova: ${activeCourseHeader.dataProva || "A definir"}`;
+      activeUserLine.innerHTML = `<span class="rank-chip" style="margin-right:6px;">${renderRankEmblemSvg(rankHeader.current, 18)} ${rankHeader.current.sigla} (${perfHeader.totalXP} XP)</span> ${displayName}${roleTag}${tituloHeader} • ${courseHeaderTxt}`;
       btnTrocar.style.display = "inline-flex";
       mainNavWrapper.style.display = (secaoPrincipal === "CURSOS_HUB") ? "none" : "block";
 
@@ -13752,27 +14794,46 @@ Gere pelo menos 1 semana completa no cronograma (6 dias), 4 assuntos resumidos, 
         ? `${root.tabLabels.PAINEL_MESTRE}${pendingSupportCount > 0 ? ` (${pendingSupportCount})` : ""}`
         : `Painel Admin${pendingSupportCount > 0 ? ` (${pendingSupportCount})` : ""}`;
 
-      const navItems = canSeeAllTabs
-        ? [
-            { id: "CURSOS_HUB", label: "← Cursos", icon: "layout-grid" },
-            { id: "CRONOGRAMA", label: root.tabLabels.CRONOGRAMA, icon: "calendar-days" },
-            { id: "ASSUNTOS_RESUMIDOS", label: root.tabLabels.ASSUNTOS_RESUMIDOS, icon: "book-open" },
-            { id: "LEI_SECA", label: root.tabLabels.LEI_SECA, icon: "scale" },
-            { id: "QUESTOES_CRONOGRAMA", label: root.tabLabels.QUESTOES_CRONOGRAMA, icon: "list-checks" },
-            { id: "SIMULADOS", label: root.tabLabels.SIMULADOS, icon: "file-check-2" },
-            { id: "REDACAO_IA", label: root.tabLabels.REDACAO_IA || "Redação IA", icon: "pen-tool" },
-            { id: "BATALHA_ONLINE", label: root.tabLabels.BATALHA_ONLINE || "Batalha Online", icon: "swords" },
-            { id: "CLASSIFICACAO", label: root.tabLabels.CLASSIFICACAO, icon: "trophy" },
-            ...(isAdmin ? [{ id: "PAINEL_MESTRE", label: adminTabLabel, icon: isMaster ? "crown" : "shield-alert", cls: isMaster ? "master-tab" : "admin-tab" }] : [])
-          ]
-        : [
-            { id: "CURSOS_HUB", label: "← Cursos", icon: "layout-grid" },
-            { id: "CRONOGRAMA", label: "Liberar Jornada", icon: "unlock" },
-            { id: "SIMULADOS", label: root.tabLabels.SIMULADOS, icon: "file-check-2" }
-          ];
+      const activeCourseNow = getActiveCourseObj();
+      const isCustomCourse = Boolean(activeCourseNow && activeCourseNow.id !== "curso_pmpe");
+
+      let navItems = [];
+      if (isCustomCourse) {
+        const cdNav = ensureCourseDataObj(activeCourseNow.id, activeCourseNow);
+        const courseTabs = (cdNav.tabs || []).filter(t => t && t.enabled !== false && (!t.adminOnly || isAdmin)).map(t => ({
+          id: t.id,
+          label: t.label,
+          icon: t.icon || "folder-kanban",
+          cls: t.id === "EDITAL_GESTAO" ? "admin-tab" : ""
+        }));
+        navItems = [
+          { id: "CURSOS_HUB", label: "← Cursos", icon: "layout-grid" },
+          ...courseTabs,
+          ...(isAdmin ? [{ id: "PAINEL_MESTRE", label: adminTabLabel, icon: isMaster ? "crown" : "shield-alert", cls: isMaster ? "master-tab" : "admin-tab" }] : [])
+        ];
+      } else {
+        navItems = canSeeAllTabs
+          ? [
+              { id: "CURSOS_HUB", label: "← Cursos", icon: "layout-grid" },
+              { id: "CRONOGRAMA", label: root.tabLabels.CRONOGRAMA, icon: "calendar-days" },
+              { id: "ASSUNTOS_RESUMIDOS", label: root.tabLabels.ASSUNTOS_RESUMIDOS, icon: "book-open" },
+              { id: "LEI_SECA", label: root.tabLabels.LEI_SECA, icon: "scale" },
+              { id: "QUESTOES_CRONOGRAMA", label: root.tabLabels.QUESTOES_CRONOGRAMA, icon: "list-checks" },
+              { id: "SIMULADOS", label: root.tabLabels.SIMULADOS, icon: "file-check-2" },
+              { id: "REDACAO_IA", label: root.tabLabels.REDACAO_IA || "Redação IA", icon: "pen-tool" },
+              { id: "BATALHA_ONLINE", label: root.tabLabels.BATALHA_ONLINE || "Batalha Online", icon: "swords" },
+              { id: "CLASSIFICACAO", label: root.tabLabels.CLASSIFICACAO, icon: "trophy" },
+              ...(isAdmin ? [{ id: "PAINEL_MESTRE", label: adminTabLabel, icon: isMaster ? "crown" : "shield-alert", cls: isMaster ? "master-tab" : "admin-tab" }] : [])
+            ]
+          : [
+              { id: "CURSOS_HUB", label: "← Cursos", icon: "layout-grid" },
+              { id: "CRONOGRAMA", label: "Liberar Jornada", icon: "unlock" },
+              { id: "SIMULADOS", label: root.tabLabels.SIMULADOS, icon: "file-check-2" }
+            ];
+      }
 
       if (!navItems.some(n => n.id === secaoPrincipal)) {
-        secaoPrincipal = navItems[0].id;
+        secaoPrincipal = navItems[1] ? navItems[1].id : navItems[0].id;
       }
 
       mainNavBar.innerHTML = navItems.map(item => `
@@ -13786,16 +14847,14 @@ Gere pelo menos 1 semana completa no cronograma (6 dias), 4 assuntos resumidos, 
         btn.onclick = () => {
           secaoPrincipal = btn.getAttribute("data-nav-sec");
           pendingFinishConfirm = false;
+          customCourseInlineEditor = null;
           renderAll();
         };
       });
 
-      const activeCourseNow = getActiveCourseObj();
-      const isCustomCourse = Boolean(activeCourseNow && activeCourseNow.id !== "curso_pmpe");
-
-      if (!canSeeAllTabs && secaoPrincipal === "CRONOGRAMA") {
+      if (!isCustomCourse && !canSeeAllTabs && secaoPrincipal === "CRONOGRAMA") {
         renderFirstLoginGateView(ws, displayName);
-      } else if (isCustomCourse && ["CRONOGRAMA", "ASSUNTOS_RESUMIDOS", "LEI_SECA", "QUESTOES_CRONOGRAMA", "SIMULADOS"].includes(secaoPrincipal)) {
+      } else if (isCustomCourse && secaoPrincipal !== "PAINEL_MESTRE") {
         renderCustomCourseModuleView(activeCourseNow, secaoPrincipal, ws, displayName);
       } else if (secaoPrincipal === "CRONOGRAMA") {
         renderCronogramaView(ws, displayName);
